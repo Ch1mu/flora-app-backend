@@ -158,7 +158,15 @@ export class StockService {
       select: { id: true, name: true, category: true },
     });
     const categories = await this.ensureImportCategories(dedupedRows.map((row) => row.category));
-    const existingByKey = new Map(existingItems.map((item) => [buildImportKey(item.name, item.category), item]));
+    const existingByKey = new Map<string, typeof existingItems[number]>();
+    for (const item of existingItems) {
+      const key = buildImportKey(item.name, item.category);
+      const existing = existingByKey.get(key);
+      // Prefer the clean product when an earlier PDF import created a currency-suffixed duplicate.
+      if (!existing || (hasCurrencySuffix(existing.name) && !hasCurrencySuffix(item.name))) {
+        existingByKey.set(key, item);
+      }
+    }
     let created = 0;
     let updated = 0;
 
@@ -297,7 +305,7 @@ export class StockService {
           .join(' ')
           .trim();
         const name = line
-          .filter((item) => item.x >= 180 && item.x < 450)
+          .filter((item) => item.x >= 180 && item.x < 450 && item.text !== '$')
           .map((item) => item.text)
           .join(' ')
           .trim();
@@ -389,7 +397,11 @@ function dedupeImportRows(rows: Array<{ category: string; name: string; sourcePr
 }
 
 function buildImportKey(name: string, category: string) {
-  return `${normalizeImportValue(category)}::${normalizeImportValue(name)}`;
+  return `${normalizeImportValue(category)}::${normalizeImportValue(name.replace(/\s+\$\s*$/, ''))}`;
+}
+
+function hasCurrencySuffix(value: string) {
+  return /\s+\$$/.test(value.trim());
 }
 
 function normalizeImportValue(value: string) {
