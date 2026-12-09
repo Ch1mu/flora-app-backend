@@ -53,6 +53,8 @@ Ejemplo de archivo de plan:
 }
 ```
 
+Las sucursales se aprovisionan según la cantidad contratada. La administración del comercio permite asignar sucursales existentes a usuarios, pero no crear sucursales por interfaz ni por API. La gestión comercial de cantidades y precios queda fuera del panel del cliente.
+
 ## Configuración
 
 ADMIN configura en la interfaz el multiplicador sobre costo, divisor de importación PDF, redondeo, descuentos habilitados, medios de pago e ítems del cierre. Se guarda por cliente en la base. La API valida y calcula los importes; distribuye descuentos en centavos conservando el total de venta.

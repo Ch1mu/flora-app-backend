@@ -16,7 +16,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../platform/context';
 import { ConfigurationDto } from './configuration.dto';
-import { SaveUserDto, SaveBranchDto } from './administration.dto';
+import { SaveUserDto } from './administration.dto';
 
 const userSelect = {
   id: true,
@@ -160,9 +160,5 @@ export class AdministrationController {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
-  }
-  @Post('branches')
-  createBranch(@Body() dto: SaveBranchDto) {
-    return this.prisma.branch.create({ data: { name: dto.name.trim() } });
   }
 }

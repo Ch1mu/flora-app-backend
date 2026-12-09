@@ -22,6 +22,3 @@ export class SaveUserDto {
   @Min(1, { each: true })
   branchIds: number[];
 }
-export class SaveBranchDto {
-  @IsString() @Length(1, 100) name: string;
-}

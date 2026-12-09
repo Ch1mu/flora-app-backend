@@ -100,6 +100,21 @@ test(
         if (id) await api('demo', admin.accessToken, '/sales/' + id, 'DELETE');
     };
     await t.test(
+      'no expone el alta de sucursales en la API del comercio',
+      async () => {
+        const result = await api(
+          'demo',
+          admin.accessToken,
+          '/administration/branches',
+          'POST',
+          {},
+        );
+        assert.equal(result.status, 404);
+        const remaining = await api('demo', admin.accessToken, '/branches');
+        assert.deepEqual(remaining.data, branches);
+      },
+    );
+    await t.test(
       'exige organización y vincula el token al cliente',
       async () => {
         assert.equal((await api(null, null, '/sales')).status, 400);
