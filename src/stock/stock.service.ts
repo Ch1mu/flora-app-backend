@@ -1,7 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { priceFromCost } from '../platform/pricing';
+import { currentTenant } from '../platform/context';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
-import { buildPaginatedResponse, getPagination } from '../common/utils/pagination';
+import {
+  buildPaginatedResponse,
+  getPagination,
+} from '../common/utils/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateStockItemDto } from './dto/create-stock-item.dto';
 import { ImportStockPdfDto } from './dto/import-stock-pdf.dto';
@@ -11,13 +20,12 @@ import { UpdateStockUnitsDto } from './dto/update-stock-units.dto';
 
 @Injectable()
 export class StockService {
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async create(dto: CreateStockItemDto) {
     const category = await this.resolveCategory(dto.categoryId, dto.category);
-    const finalPrice = dto.finalPrice ?? dto.price ?? 0;
+    const finalPrice =
+      dto.finalPrice ?? dto.price ?? priceFromCost(dto.costPrice ?? 0);
     return this.prisma.stockItem.create({
       data: {
         name: dto.name,
@@ -41,7 +49,8 @@ export class StockService {
     if (query.search) {
       const searchTokens = tokenizeSearch(query.search);
       const conditions = [Prisma.sql`TRUE`];
-      if (query.categoryId) conditions.push(Prisma.sql`"categoryId" = ${query.categoryId}`);
+      if (query.categoryId)
+        conditions.push(Prisma.sql`"categoryId" = ${query.categoryId}`);
       // Match the existing JS normalization in Postgres before transferring rows.
       const normalizedName = Prisma.sql`regexp_replace(
         lower(regexp_replace(normalize("name", NFD), U&'[\\0300-\\036f]', '', 'g')),
@@ -66,7 +75,12 @@ export class StockService {
         include: { categoryRef: true },
         orderBy: [{ priority: 'asc' }, { name: 'asc' }, { id: 'asc' }],
       });
-      return buildPaginatedResponse(items, Number(counts[0].total), page, limit);
+      return buildPaginatedResponse(
+        items,
+        Number(counts[0].total),
+        page,
+        limit,
+      );
     }
 
     const [data, total] = await this.prisma.$transaction([
@@ -83,15 +97,24 @@ export class StockService {
   }
 
   async findOne(id: number) {
-    const item = await this.prisma.stockItem.findUnique({ where: { id }, include: { categoryRef: true } });
+    const item = await this.prisma.stockItem.findUnique({
+      where: { id },
+      include: { categoryRef: true },
+    });
     if (!item) throw new NotFoundException('Producto de stock no encontrado');
     return item;
   }
 
   async update(id: number, dto: UpdateStockItemDto) {
     await this.findOne(id);
-    const category = dto.categoryId || dto.category ? await this.resolveCategory(dto.categoryId, dto.category) : undefined;
-    const finalPrice = dto.finalPrice ?? dto.price;
+    const category =
+      dto.categoryId || dto.category
+        ? await this.resolveCategory(dto.categoryId, dto.category)
+        : undefined;
+    const finalPrice =
+      dto.finalPrice ??
+      dto.price ??
+      (dto.costPrice !== undefined ? priceFromCost(dto.costPrice) : undefined);
     return this.prisma.stockItem.update({
       where: { id },
       data: {
@@ -110,40 +133,81 @@ export class StockService {
 
   async updateUnits(id: number, dto: UpdateStockUnitsDto) {
     await this.findOne(id);
-    return this.prisma.stockItem.update({ where: { id }, data: { units: dto.units } });
+    return this.prisma.stockItem.update({
+      where: { id },
+      data: { units: dto.units },
+    });
   }
 
   async remove(id: number) {
     await this.findOne(id);
-    const saleItems = await this.prisma.saleItem.count({ where: { stockItemId: id } });
+    const saleItems = await this.prisma.saleItem.count({
+      where: { stockItemId: id },
+    });
     if (saleItems > 0) {
-      throw new BadRequestException('No se puede eliminar un producto que ya fue usado en ventas');
+      throw new BadRequestException(
+        'No se puede eliminar un producto que ya fue usado en ventas',
+      );
     }
-    const orderItems = await this.prisma.orderItem.count({ where: { stockItemId: id } });
+    const orderItems = await this.prisma.orderItem.count({
+      where: { stockItemId: id },
+    });
     if (orderItems > 0) {
-      throw new BadRequestException('No se puede eliminar un producto que esta usado en pedidos');
+      throw new BadRequestException(
+        'No se puede eliminar un producto que esta usado en pedidos',
+      );
     }
     return this.prisma.stockItem.delete({ where: { id } });
   }
 
-  async importPdf(file: Express.Multer.File | undefined, dto: ImportStockPdfDto) {
-    if (!file) throw new BadRequestException('Debe enviar un archivo PDF en el campo file');
-    if (file.mimetype !== 'application/pdf') throw new BadRequestException('El archivo debe ser PDF');
+  async importPdf(
+    file: Express.Multer.File | undefined,
+    dto: ImportStockPdfDto,
+  ) {
+    if (!file)
+      throw new BadRequestException(
+        'Debe enviar un archivo PDF en el campo file',
+      );
+    if (file.mimetype !== 'application/pdf')
+      throw new BadRequestException('El archivo debe ser PDF');
 
     const rows = await this.extractStockRowsFromPdf(file.buffer);
-    if (rows.length === 0) throw new BadRequestException('No se encontraron productos para importar');
+    if (rows.length === 0)
+      throw new BadRequestException(
+        'No se encontraron productos para importar',
+      );
 
-    return this.importStockRows(rows, (sourcePrice) => (sourcePrice / 2) * 2.58, 'sourcePrice / 2 * 2.58', 'pdf');
+    return this.importStockRows(
+      rows,
+      (sourcePrice) => priceFromCost(sourcePrice, 'pdf'),
+      'sourcePrice / ' +
+        currentTenant().settings!.pricing.pdfDivisor +
+        ' * ' +
+        currentTenant().settings!.pricing.multiplier,
+      'pdf',
+    );
   }
 
   async importExcel(file: Express.Multer.File | undefined) {
-    if (!file) throw new BadRequestException('Debe enviar un archivo Excel en el campo file');
-    if (!isExcelFile(file)) throw new BadRequestException('El archivo debe ser un Excel .xlsx');
+    if (!file)
+      throw new BadRequestException(
+        'Debe enviar un archivo Excel en el campo file',
+      );
+    if (!isExcelFile(file))
+      throw new BadRequestException('El archivo debe ser un Excel .xlsx');
 
     const rows = await this.extractStockRowsFromExcel(file.buffer);
-    if (rows.length === 0) throw new BadRequestException('No se encontraron productos para importar');
+    if (rows.length === 0)
+      throw new BadRequestException(
+        'No se encontraron productos para importar',
+      );
 
-    return this.importStockRows(rows, (sourcePrice) => sourcePrice * 2.58, 'sourcePrice * 2.58', 'excel');
+    return this.importStockRows(
+      rows,
+      (sourcePrice) => priceFromCost(sourcePrice, 'excel'),
+      'sourcePrice * ' + currentTenant().settings!.pricing.multiplier,
+      'excel',
+    );
   }
 
   private async importStockRows(
@@ -152,18 +216,22 @@ export class StockService {
     priceFormula: string,
     source: 'pdf' | 'excel',
   ) {
-
     const dedupedRows = dedupeImportRows(rows);
     const existingItems = await this.prisma.stockItem.findMany({
       select: { id: true, name: true, category: true },
     });
-    const categories = await this.ensureImportCategories(dedupedRows.map((row) => row.category));
-    const existingByKey = new Map<string, typeof existingItems[number]>();
+    const categories = await this.ensureImportCategories(
+      dedupedRows.map((row) => row.category),
+    );
+    const existingByKey = new Map<string, (typeof existingItems)[number]>();
     for (const item of existingItems) {
       const key = buildImportKey(item.name, item.category);
       const existing = existingByKey.get(key);
       // Prefer the clean product when an earlier PDF import created a currency-suffixed duplicate.
-      if (!existing || (hasCurrencySuffix(existing.name) && !hasCurrencySuffix(item.name))) {
+      if (
+        !existing ||
+        (hasCurrencySuffix(existing.name) && !hasCurrencySuffix(item.name))
+      ) {
         existingByKey.set(key, item);
       }
     }
@@ -176,7 +244,9 @@ export class StockService {
         batch.map((row) => {
           const costPrice = roundMoney(row.sourcePrice);
           const finalPrice = roundMoney(calculateFinalPrice(row.sourcePrice));
-          const existing = existingByKey.get(buildImportKey(row.name, row.category));
+          const existing = existingByKey.get(
+            buildImportKey(row.name, row.category),
+          );
           const category = categories.get(row.category)!;
 
           if (existing) {
@@ -224,7 +294,8 @@ export class StockService {
   private async extractStockRowsFromExcel(buffer: Uint8Array) {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(buffer as any);
-    const rows: Array<{ category: string; name: string; sourcePrice: number }> = [];
+    const rows: Array<{ category: string; name: string; sourcePrice: number }> =
+      [];
 
     workbook.eachSheet((worksheet) => {
       let headerRowNumber: number | undefined;
@@ -240,7 +311,11 @@ export class StockService {
           if (header) columns.set(header, columnNumber);
         });
 
-        if (columns.has('NOM_FAM') && columns.has('DESCRIP') && columns.has('PRECIO')) {
+        if (
+          columns.has('NOM_FAM') &&
+          columns.has('DESCRIP') &&
+          columns.has('PRECIO')
+        ) {
           headerRowNumber = rowNumber;
           categoryColumn = columns.get('NOM_FAM')!;
           nameColumn = columns.get('DESCRIP')!;
@@ -254,7 +329,9 @@ export class StockService {
         if (rowNumber <= headerRowNumber!) return;
         const category = cellText(row.getCell(categoryColumn).value);
         const name = cellText(row.getCell(nameColumn).value);
-        const sourcePrice = parseSpreadsheetPrice(row.getCell(priceColumn).value);
+        const sourcePrice = parseSpreadsheetPrice(
+          row.getCell(priceColumn).value,
+        );
         if (!category || !name || sourcePrice === null) return;
         rows.push({ category, name, sourcePrice });
       });
@@ -265,33 +342,56 @@ export class StockService {
 
   private async resolveCategory(categoryId?: number, categoryName?: string) {
     if (categoryId) {
-      const category = await this.prisma.productCategory.findUnique({ where: { id: categoryId } });
+      const category = await this.prisma.productCategory.findUnique({
+        where: { id: categoryId },
+      });
       if (!category) throw new NotFoundException('Categoria no encontrada');
       return category;
     }
-    if (!categoryName?.trim()) throw new BadRequestException('Debe indicar una categoria');
-    const existing = await this.prisma.productCategory.findUnique({ where: { name: categoryName.trim() } });
+    if (!categoryName?.trim())
+      throw new BadRequestException('Debe indicar una categoria');
+    const existing = await this.prisma.productCategory.findUnique({
+      where: { name: categoryName.trim() },
+    });
     if (existing) return existing;
-    return this.prisma.productCategory.create({ data: { name: categoryName.trim() } });
+    return this.prisma.productCategory.create({
+      data: { name: categoryName.trim() },
+    });
   }
 
   private async ensureImportCategories(categoryNames: string[]) {
-    const uniqueNames = [...new Set(categoryNames.map((name) => name.trim()).filter(Boolean))];
-    const existing = await this.prisma.productCategory.findMany({ where: { name: { in: uniqueNames } } });
-    const byName = new Map(existing.map((category) => [category.name, category]));
+    const uniqueNames = [
+      ...new Set(categoryNames.map((name) => name.trim()).filter(Boolean)),
+    ];
+    const existing = await this.prisma.productCategory.findMany({
+      where: { name: { in: uniqueNames } },
+    });
+    const byName = new Map(
+      existing.map((category) => [category.name, category]),
+    );
     for (const name of uniqueNames) {
       if (!byName.has(name)) {
-        byName.set(name, await this.prisma.productCategory.create({ data: { name } }));
+        byName.set(
+          name,
+          await this.prisma.productCategory.create({ data: { name } }),
+        );
       }
     }
     return byName;
   }
 
   private async extractStockRowsFromPdf(buffer: Buffer) {
-    const importPdfjs = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<any>;
+    const importPdfjs = new Function(
+      'specifier',
+      'return import(specifier)',
+    ) as (specifier: string) => Promise<any>;
     const pdfjs = await importPdfjs('pdfjs-dist/legacy/build/pdf.mjs');
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(buffer), disableFontFace: true }).promise;
-    const rows: Array<{ category: string; name: string; sourcePrice: number }> = [];
+    const pdf = await pdfjs.getDocument({
+      data: new Uint8Array(buffer),
+      disableFontFace: true,
+    }).promise;
+    const rows: Array<{ category: string; name: string; sourcePrice: number }> =
+      [];
 
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber);
@@ -343,16 +443,22 @@ function groupPdfItemsByLine(items: any[]) {
 }
 
 function parseArgentinePrice(value: string) {
-  const normalized = value.replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
+  const normalized = value
+    .replace(/\s/g, '')
+    .replace(/\./g, '')
+    .replace(',', '.');
   if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
 function isExcelFile(file: Express.Multer.File) {
-  return file.mimetype === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    || file.mimetype === 'application/octet-stream'
-    || /\.xlsx$/i.test(file.originalname ?? '');
+  return (
+    file.mimetype ===
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    file.mimetype === 'application/octet-stream' ||
+    /\.xlsx$/i.test(file.originalname ?? '')
+  );
 }
 
 function normalizeHeader(value: unknown) {
@@ -366,20 +472,31 @@ function normalizeHeader(value: unknown) {
 function cellText(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'object') {
-    const cell = value as { text?: unknown; result?: unknown; richText?: Array<{ text?: unknown }> };
+    const cell = value as {
+      text?: unknown;
+      result?: unknown;
+      richText?: Array<{ text?: unknown }>;
+    };
     if (cell.result !== undefined) return cellText(cell.result);
     if (cell.text !== undefined) return String(cell.text).trim();
-    if (cell.richText) return cell.richText.map((part) => String(part.text ?? '')).join('').trim();
+    if (cell.richText)
+      return cell.richText
+        .map((part) => String(part.text ?? ''))
+        .join('')
+        .trim();
     return '';
   }
   return String(value).trim();
 }
 
 function parseSpreadsheetPrice(value: unknown) {
-  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value === 'number')
+    return Number.isFinite(value) && value >= 0 ? value : null;
   const text = cellText(value).replace(/\s/g, '').replace(/\$/g, '');
   if (!text) return null;
-  const normalized = text.includes(',') ? text.replace(/\./g, '').replace(',', '.') : text;
+  const normalized = text.includes(',')
+    ? text.replace(/\./g, '').replace(',', '.')
+    : text;
   const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
@@ -388,8 +505,13 @@ function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-function dedupeImportRows(rows: Array<{ category: string; name: string; sourcePrice: number }>) {
-  const deduped = new Map<string, { category: string; name: string; sourcePrice: number }>();
+function dedupeImportRows(
+  rows: Array<{ category: string; name: string; sourcePrice: number }>,
+) {
+  const deduped = new Map<
+    string,
+    { category: string; name: string; sourcePrice: number }
+  >();
   for (const row of rows) {
     deduped.set(buildImportKey(row.name, row.category), row);
   }

@@ -1,5 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
 
 export class CreateExpenseDto {
   @IsOptional()
@@ -26,7 +34,7 @@ export class CreateExpenseDto {
   invoiceType?: string;
 
   @IsOptional()
-  @IsIn(['Efectivo', 'Transferencia Flora', 'Transferencia Florencia', 'Transferencia Diego'])
+  @IsString()
   paymentMethod?: string;
 
   @IsOptional()

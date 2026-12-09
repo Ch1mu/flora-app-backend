@@ -1,6 +1,15 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
-import { paymentMethodValues } from '../../common/payment-method';
+import {
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { CreateOrderItemDto } from './create-order-item.dto';
 
 export class CreateOrderDto {
@@ -31,7 +40,7 @@ export class CreateOrderDto {
   deposit?: number;
 
   @IsOptional()
-  @IsIn(paymentMethodValues)
+  @IsString()
   depositPaymentMethod?: string;
 
   @IsDateString()

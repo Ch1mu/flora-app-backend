@@ -1,19 +1,29 @@
+# Develop only. The existing Flora services are managed exclusively from release/release-flora.
 services:
   - type: web
-    name: flora-app-backend
+    name: app-develop-api
+    repo: https://github.com/Ch1mu/flora-app-backend
+    branch: develop
     runtime: node
     plan: free
+    autoDeployTrigger: off
     buildCommand: npm run render:build
-    startCommand: npm run start:prod
+    startCommand: node scripts/provision-develop.cjs && npm run start:prod
     healthCheckPath: /api/health
     envVars:
+      - key: APP_ENV
+        value: develop
       - key: NODE_ENV
         value: production
-      - key: JWT_EXPIRES_IN
-        value: 1d
       - key: DATABASE_URL
         sync: false
-      - key: JWT_SECRET
+      - key: CATALOG_DATABASE_URL
         sync: false
       - key: FRONTEND_URL
         sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEVELOP_SEED_PASSWORD
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 8h

@@ -1,44 +1,20 @@
 import { BadRequestException } from '@nestjs/common';
-import { PaymentMethod } from '@prisma/client';
-
-export const paymentMethodValues = [
-  'Efectivo',
-  'Debito Flora',
-  'Debito Diego',
-  'Transf. Flora',
-  'Transf. Diego',
-  'Transf. Florencia',
-] as const;
-export type ApiPaymentMethod = (typeof paymentMethodValues)[number];
-
-export function toPrismaPaymentMethod(value: string): PaymentMethod {
-  const mapped = paymentMethodMap[value as ApiPaymentMethod];
-  if (mapped) return mapped;
-  throw new BadRequestException('paymentMethod invalido');
+import { currentTenant } from '../platform/context';
+export function toPrismaPaymentMethod(value: string): string {
+  if (typeof value !== 'string' || !value.trim())
+    throw new BadRequestException('Medio de pago inválido');
+  return value;
 }
-
-export function fromPrismaPaymentMethod(value: PaymentMethod): string {
-  return reversePaymentMethodMap[value] ?? value;
+export function requireEnabledPayment(value: string) {
+  if (
+    !currentTenant().settings!.paymentMethods.some(
+      (method) => method.enabled && method.code === value,
+    )
+  ) {
+    throw new BadRequestException('Medio de pago no habilitado');
+  }
+  return value;
 }
-
-const paymentMethodMap: Record<ApiPaymentMethod, PaymentMethod> = {
-  Efectivo: PaymentMethod.Efectivo,
-  'Debito Flora': PaymentMethod.Debito_Flora,
-  'Debito Diego': PaymentMethod.Debito_Diego,
-  'Transf. Flora': PaymentMethod.Transf_Flora,
-  'Transf. Diego': PaymentMethod.Transf_Diego,
-  'Transf. Florencia': PaymentMethod.Transf_Florencia,
-};
-
-const reversePaymentMethodMap: Partial<Record<PaymentMethod, string>> = {
-  [PaymentMethod.Efectivo]: 'Efectivo',
-  [PaymentMethod.Debito]: 'Debito',
-  [PaymentMethod.Credito]: 'Credito',
-  [PaymentMethod.Transferencia]: 'Transferencia',
-  [PaymentMethod.Mercado_Pago]: 'Mercado Pago',
-  [PaymentMethod.Debito_Flora]: 'Debito Flora',
-  [PaymentMethod.Debito_Diego]: 'Debito Diego',
-  [PaymentMethod.Transf_Flora]: 'Transf. Flora',
-  [PaymentMethod.Transf_Diego]: 'Transf. Diego',
-  [PaymentMethod.Transf_Florencia]: 'Transf. Florencia',
-};
+export function fromPrismaPaymentMethod(value: string) {
+  return value;
+}

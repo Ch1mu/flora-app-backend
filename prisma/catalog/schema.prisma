@@ -1,0 +1,28 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/catalog"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CATALOG_DATABASE_URL")
+}
+
+model Plan {
+  id       String   @id
+  name     String
+  features String[]
+  isActive Boolean  @default(true)
+  tenants  Tenant[]
+}
+
+model Tenant {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  schema    String   @unique
+  isActive  Boolean  @default(true)
+  planId    String
+  plan      Plan     @relation(fields: [planId], references: [id])
+  createdAt DateTime @default(now())
+}

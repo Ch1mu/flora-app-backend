@@ -1,9 +1,24 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
-import { paymentMethodValues } from '../../common/payment-method';
+import {
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { CreateSaleItemDto } from './create-sale-item.dto';
 
 export class UpdateSaleDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  discountPercentage?: number;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -21,7 +36,7 @@ export class UpdateSaleDto {
   amount?: number;
 
   @IsOptional()
-  @IsIn(paymentMethodValues)
+  @IsString()
   paymentMethod?: string;
 
   @IsOptional()

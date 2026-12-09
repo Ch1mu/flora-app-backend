@@ -4,3 +4,9 @@ dist
 .env.local
 coverage
 *.log
+
+.env.develop
+.env.*.local
+generated/
+
+dist-develop/

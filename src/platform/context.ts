@@ -1,0 +1,54 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+export type Role = 'ADMIN' | 'USUARIO' | 'GESTOR';
+export type Actor = {
+  id: number;
+  name: string;
+  email: string;
+  isActive: boolean;
+  role: Role;
+  branchIds: number[];
+};
+export type TenantContext = {
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+    schema: string;
+    features: string[];
+    plan: string;
+  };
+  actor?: Actor;
+  settings?: TenantSettings;
+};
+export type TenantSettings = {
+  pricing: { multiplier: number; pdfDivisor: number; roundingStep: number };
+  discounts: { maxPercentage: number; percentages: number[] };
+  paymentMethods: { code: string; label: string; enabled: boolean }[];
+  closureItems: { code: string; label: string; enabled: boolean }[];
+};
+export const tenantContext = new AsyncLocalStorage<TenantContext>();
+export function currentTenant() {
+  const value = tenantContext.getStore();
+  if (!value) throw new Error('Tenant context required');
+  return value;
+}
+export const defaultSettings: TenantSettings = {
+  pricing: { multiplier: 2.58, pdfDivisor: 2, roundingStep: 10 },
+  discounts: { maxPercentage: 20, percentages: [0, 5, 10, 15, 20] },
+  paymentMethods: [
+    { code: 'Efectivo', label: 'Efectivo', enabled: true },
+    { code: 'Debito', label: 'Tarjeta de débito', enabled: true },
+    { code: 'Transferencia', label: 'Transferencia', enabled: true },
+  ],
+  closureItems: [
+    { code: 'cash', label: 'Efectivo', enabled: true },
+    { code: 'debit', label: 'Débito', enabled: true },
+    { code: 'transfer', label: 'Transferencias', enabled: true },
+  ],
+};
+export function roundAmount(value: number, step: number) {
+  return (
+    Math.round((step > 0 ? Math.round(value / step) * step : value) * 100) / 100
+  );
+}

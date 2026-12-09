@@ -1,3 +1,4 @@
+import { PrismaExceptionFilter } from './platform/prisma-exception.filter';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -6,12 +7,14 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
-    logger: process.env.NODE_ENV === 'production' ? ['error', 'warn'] : undefined,
+    logger:
+      process.env.NODE_ENV === 'production' ? ['error', 'warn'] : undefined,
   });
   const config = app.get(ConfigService);
 
   app.setGlobalPrefix('api');
   app.use(helmet());
+  app.useGlobalFilters(new PrismaExceptionFilter());
   app.enableCors({
     origin: config.get<string>('FRONTEND_URL') || 'http://localhost:4200',
     credentials: true,

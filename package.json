@@ -10,14 +10,21 @@
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"prisma/**/*.ts\"",
     "start": "nest start",
-    "start:dev": "nest start --watch",
-    "start:prod": "node dist/main",
+    "start:dev": "node --env-file=.env.develop node_modules/@nestjs/cli/bin/nest.js start --watch",
+    "start:prod": "node dist-develop/main",
     "lint": "eslint \"{src,prisma}/**/*.ts\" --fix",
-    "prisma:generate": "prisma generate",
+    "prisma:generate": "prisma generate && prisma generate --schema prisma/catalog/schema.prisma",
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
-    "prisma:seed": "prisma db seed",
-    "render:build": "npm ci --include=dev && npx prisma migrate deploy && npx prisma generate && npm run build"
+    "prisma:seed": "node --env-file=.env.develop scripts/provision-develop.cjs",
+    "render:build": "npm ci --include=dev && npm run build",
+    "develop:db": "node --env-file=.env.develop scripts/provision-develop.cjs",
+    "start:develop": "node --env-file=.env.develop dist-develop/main.js",
+    "test": "node --test test/*.test.js",
+    "test:isolation": "node --env-file=.env.develop --test test/platform.integration.test.cjs",
+    "prebuild": "npm run prisma:generate",
+    "develop:setup": "node scripts/setup-develop.cjs",
+    "develop:prepare": "npm run develop:setup && docker compose --env-file .env.develop -f compose.develop.yaml up -d --wait database && npm run build && npm run develop:db"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
@@ -57,6 +64,6 @@
     "typescript": "^5.7.2"
   },
   "prisma": {
-    "seed": "ts-node prisma/seed.ts"
+    "seed": "node --env-file=.env.develop scripts/provision-develop.cjs"
   }
 }

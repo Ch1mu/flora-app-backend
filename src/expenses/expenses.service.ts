@@ -1,7 +1,11 @@
+import { requireEnabledPayment } from '../common/payment-method';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { BranchesService } from '../branches/branches.service';
-import { buildPaginatedResponse, getPagination } from '../common/utils/pagination';
+import {
+  buildPaginatedResponse,
+  getPagination,
+} from '../common/utils/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateExpenseDto } from './dto/create-expense.dto';
 import { QueryExpensesDto } from './dto/query-expenses.dto';
@@ -15,6 +19,7 @@ export class ExpensesService {
   ) {}
 
   async create(dto: CreateExpenseDto, createdByUserId?: number) {
+    if (dto.paymentMethod) requireEnabledPayment(dto.paymentMethod);
     if (dto.branchId) await this.branchesService.ensureExists(dto.branchId);
     if (dto.supplierId) await this.ensureSupplier(dto.supplierId);
     return this.prisma.expense.create({
@@ -32,15 +37,28 @@ export class ExpensesService {
     const where: Prisma.ExpenseWhereInput = {
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.supplierId ? { supplierId: query.supplierId } : {}),
-      ...(query.search ? { name: { contains: query.search, mode: 'insensitive' } } : {}),
+      ...(query.search
+        ? { name: { contains: query.search, mode: 'insensitive' } }
+        : {}),
       ...(query.invoiceType?.trim()
-        ? { invoiceType: { equals: query.invoiceType.trim(), mode: 'insensitive' } }
+        ? {
+            invoiceType: {
+              equals: query.invoiceType.trim(),
+              mode: 'insensitive',
+            },
+          }
         : {}),
       ...(date ? { date } : {}),
     };
     const { page, limit, skip, take } = getPagination(query);
     const [data, total, aggregate] = await this.prisma.$transaction([
-      this.prisma.expense.findMany({ where, include: this.expenseInclude, orderBy: { date: 'desc' }, skip, take }),
+      this.prisma.expense.findMany({
+        where,
+        include: this.expenseInclude,
+        orderBy: { date: 'desc' },
+        skip,
+        take,
+      }),
       this.prisma.expense.count({ where }),
       this.prisma.expense.aggregate({ where, _sum: { amount: true } }),
     ]);
@@ -51,12 +69,16 @@ export class ExpensesService {
   }
 
   async findOne(id: number) {
-    const expense = await this.prisma.expense.findUnique({ where: { id }, include: this.expenseInclude });
+    const expense = await this.prisma.expense.findUnique({
+      where: { id },
+      include: this.expenseInclude,
+    });
     if (!expense) throw new NotFoundException('Gasto no encontrado');
     return expense;
   }
 
   async update(id: number, dto: UpdateExpenseDto) {
+    if (dto.paymentMethod) requireEnabledPayment(dto.paymentMethod);
     await this.findOne(id);
     if (dto.branchId) await this.branchesService.ensureExists(dto.branchId);
     if (dto.supplierId) await this.ensureSupplier(dto.supplierId);

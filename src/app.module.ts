@@ -1,3 +1,6 @@
+import { PlatformModule } from './platform/platform.module';
+import { AdministrationModule } from './administration/administration.module';
+import { AccessGuard } from './platform/access.guard';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -18,7 +21,9 @@ import { SuppliersModule } from './suppliers/suppliers.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env.develop' }),
+    PlatformModule,
+    AdministrationModule,
     PrismaModule,
     UsersModule,
     AuthModule,
@@ -33,6 +38,9 @@ import { SuppliersModule } from './suppliers/suppliers.module';
     SuppliersModule,
   ],
   controllers: [AppController],
-  providers: [{ provide: APP_GUARD, useClass: JwtAuthGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: AccessGuard },
+  ],
 })
 export class AppModule {}

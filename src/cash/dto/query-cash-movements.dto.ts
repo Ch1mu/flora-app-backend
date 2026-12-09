@@ -1,7 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
-import { paymentMethodValues } from '../../common/payment-method';
 
 export class QueryCashMovementsDto extends PaginationQueryDto {
   @IsOptional()
@@ -27,6 +33,6 @@ export class QueryCashMovementsDto extends PaginationQueryDto {
   source?: string;
 
   @IsOptional()
-  @IsIn(paymentMethodValues)
+  @IsString()
   paymentMethod?: string;
 }

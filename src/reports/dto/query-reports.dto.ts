@@ -1,6 +1,12 @@
 import { Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsOptional, Min } from 'class-validator';
-import { paymentMethodValues } from '../../common/payment-method';
+import {
+  IsString,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  Min,
+} from 'class-validator';
 
 export class QueryReportsDto {
   @IsOptional()
@@ -10,7 +16,7 @@ export class QueryReportsDto {
   branchId?: number;
 
   @IsOptional()
-  @IsIn(paymentMethodValues)
+  @IsString()
   paymentMethod?: string;
 
   @IsOptional()

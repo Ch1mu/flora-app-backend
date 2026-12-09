@@ -7,17 +7,10 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum PaymentMethod {
-  Efectivo
-  Debito
-  Credito
-  Transferencia
-  Mercado_Pago
-  Debito_Flora
-  Debito_Diego
-  Transf_Flora
-  Transf_Diego
-  Transf_Florencia
+enum UserRole {
+  ADMIN
+  USUARIO
+  GESTOR
 }
 
 enum OrderStatus {
@@ -30,6 +23,8 @@ model User {
   id                   Int            @id @default(autoincrement())
   name                 String
   email                String         @unique
+  role                 UserRole       @default(USUARIO)
+  branches             UserBranch[]
   passwordHash         String
   isActive             Boolean        @default(true)
   salesCreated         Sale[]         @relation("SaleCreatedBy")
@@ -42,6 +37,7 @@ model User {
 }
 
 model Branch {
+  users         UserBranch[]
   id            Int            @id @default(autoincrement())
   name          String         @unique
   sales         Sale[]
@@ -90,21 +86,23 @@ model StockItem {
 }
 
 model Sale {
-  id              Int           @id @default(autoincrement())
-  branchId        Int
-  branch          Branch        @relation(fields: [branchId], references: [id])
-  createdByUserId Int?
-  createdBy       User?         @relation("SaleCreatedBy", fields: [createdByUserId], references: [id])
-  customer        String        @default("Consumidor final")
-  amount          Float
-  paymentMethod   PaymentMethod
-  date            DateTime      @default(now())
-  items           SaleItem[]
-  sourceOrderId   Int?          @unique
-  sourceOrder     Order?        @relation(fields: [sourceOrderId], references: [id])
-  cashMovement    CashMovement?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id                 Int           @id @default(autoincrement())
+  branchId           Int
+  branch             Branch        @relation(fields: [branchId], references: [id])
+  createdByUserId    Int?
+  createdBy          User?         @relation("SaleCreatedBy", fields: [createdByUserId], references: [id])
+  baseAmount         Float         @default(0)
+  discountPercentage Float         @default(0)
+  customer           String        @default("Consumidor final")
+  amount             Float
+  paymentMethod      String
+  date               DateTime      @default(now())
+  items              SaleItem[]
+  sourceOrderId      Int?          @unique
+  sourceOrder        Order?        @relation(fields: [sourceOrderId], references: [id])
+  cashMovement       CashMovement?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
   @@index([branchId])
   @@index([createdByUserId])
@@ -129,24 +127,24 @@ model SaleItem {
 }
 
 model Order {
-  id                   Int            @id @default(autoincrement())
+  id                   Int           @id @default(autoincrement())
   branchId             Int
-  branch               Branch         @relation(fields: [branchId], references: [id])
+  branch               Branch        @relation(fields: [branchId], references: [id])
   createdByUserId      Int?
-  createdBy            User?          @relation("OrderCreatedBy", fields: [createdByUserId], references: [id])
+  createdBy            User?         @relation("OrderCreatedBy", fields: [createdByUserId], references: [id])
   customer             String
   phone                String?
   detail               String
   amount               Float
   deposit              Float?
-  depositPaymentMethod PaymentMethod?
+  depositPaymentMethod String?
   dueDate              DateTime
-  status               OrderStatus    @default(PENDING)
+  status               OrderStatus   @default(PENDING)
   items                OrderItem[]
   sale                 Sale?
   depositCashMovement  CashMovement?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   @@index([branchId])
   @@index([createdByUserId])
@@ -194,23 +192,23 @@ model Expense {
 }
 
 model CashMovement {
-  id              Int            @id @default(autoincrement())
+  id              Int      @id @default(autoincrement())
   branchId        Int
-  branch          Branch         @relation(fields: [branchId], references: [id])
+  branch          Branch   @relation(fields: [branchId], references: [id])
   createdByUserId Int?
-  createdBy       User?          @relation("CashMovementCreatedBy", fields: [createdByUserId], references: [id])
+  createdBy       User?    @relation("CashMovementCreatedBy", fields: [createdByUserId], references: [id])
   type            String
   source          String
   description     String?
   amount          Float
-  paymentMethod   PaymentMethod?
-  orderId         Int?           @unique
-  order           Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  saleId          Int?           @unique
-  sale            Sale?          @relation(fields: [saleId], references: [id], onDelete: SetNull)
-  occurredAt      DateTime       @default(now())
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  paymentMethod   String?
+  orderId         Int?     @unique
+  order           Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  saleId          Int?     @unique
+  sale            Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  occurredAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@index([branchId])
   @@index([createdByUserId])
@@ -220,25 +218,41 @@ model CashMovement {
 }
 
 model CashClosure {
-  id              Int      @id @default(autoincrement())
-  branchId        Int
-  branch          Branch   @relation(fields: [branchId], references: [id])
-  createdByUserId Int?
-  createdBy       User?    @relation("CashClosureCreatedBy", fields: [createdByUserId], references: [id])
-  date            DateTime
-  controller      Float    @default(0)
-  debitDiego      Float    @default(0)
-  debitFlora      Float    @default(0)
-  transferDiego   Float    @default(0)
-  transferFlorencia Float  @default(0)
-  cash            Float    @default(0)
-  amount          Float
-  notes           String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  entries           Json     @default("[]")
+  id                Int      @id @default(autoincrement())
+  branchId          Int
+  branch            Branch   @relation(fields: [branchId], references: [id])
+  createdByUserId   Int?
+  createdBy         User?    @relation("CashClosureCreatedBy", fields: [createdByUserId], references: [id])
+  date              DateTime
+  controller        Float    @default(0)
+  debitDiego        Float    @default(0)
+  debitFlora        Float    @default(0)
+  transferDiego     Float    @default(0)
+  transferFlorencia Float    @default(0)
+  cash              Float    @default(0)
+  amount            Float
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@unique([branchId, date])
   @@index([branchId])
   @@index([createdByUserId])
   @@index([date])
+}
+
+model UserBranch {
+  userId   Int
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branchId Int
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([userId, branchId])
+}
+
+model TenantConfiguration {
+  id        String   @id @default("default")
+  settings  Json
+  updatedAt DateTime @updatedAt
 }

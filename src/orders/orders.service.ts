@@ -1,8 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
+import { requireEnabledPayment } from '../common/payment-method';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { OrderStatus, Prisma } from '@prisma/client';
 import { BranchesService } from '../branches/branches.service';
 import { toPrismaPaymentMethod } from '../common/payment-method';
-import { buildPaginatedResponse, getPagination } from '../common/utils/pagination';
+import {
+  buildPaginatedResponse,
+  getPagination,
+} from '../common/utils/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { SalesService } from '../sales/sales.service';
 import { CreateOrderItemDto } from './dto/create-order-item.dto';
@@ -31,7 +39,9 @@ export class OrdersService {
           detail: dto.detail,
           amount: dto.amount,
           deposit: dto.deposit,
-          depositPaymentMethod: dto.depositPaymentMethod ? toPrismaPaymentMethod(dto.depositPaymentMethod) : undefined,
+          depositPaymentMethod: dto.depositPaymentMethod
+            ? requireEnabledPayment(dto.depositPaymentMethod)
+            : undefined,
           dueDate: new Date(dto.dueDate),
         },
       });
@@ -42,10 +52,15 @@ export class OrdersService {
         dto.branchId,
         createdByUserId,
         dto.deposit,
-        dto.depositPaymentMethod ? toPrismaPaymentMethod(dto.depositPaymentMethod) : undefined,
+        dto.depositPaymentMethod
+          ? requireEnabledPayment(dto.depositPaymentMethod)
+          : undefined,
       );
       await this.reserveOrderItems(tx, order.id, dto.branchId, dto.items ?? []);
-      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: this.orderInclude });
+      return tx.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: this.orderInclude,
+      });
     });
   }
 
@@ -56,8 +71,12 @@ export class OrdersService {
     };
     const { page, limit, skip, take } = getPagination(query);
     const orderConditions = [Prisma.sql`TRUE`];
-    if (query.branchId) orderConditions.push(Prisma.sql`"branchId" = ${query.branchId}`);
-    if (query.status) orderConditions.push(Prisma.sql`"status" = CAST(${query.status} AS "OrderStatus")`);
+    if (query.branchId)
+      orderConditions.push(Prisma.sql`"branchId" = ${query.branchId}`);
+    if (query.status)
+      orderConditions.push(
+        Prisma.sql`"status" = CAST(${query.status} AS "OrderStatus")`,
+      );
 
     const [orderedIds, total, pendingCount] = await Promise.all([
       this.prisma.$queryRaw<Array<{ id: number }>>(Prisma.sql`
@@ -83,8 +102,12 @@ export class OrdersService {
       where: { id: { in: orderedIds.map((row) => row.id) } },
       include: this.orderInclude,
     });
-    const orderPosition = new Map(orderedIds.map((row, index) => [row.id, index]));
-    const data = orders.sort((a, b) => orderPosition.get(a.id)! - orderPosition.get(b.id)!);
+    const orderPosition = new Map(
+      orderedIds.map((row, index) => [row.id, index]),
+    );
+    const data = orders.sort(
+      (a, b) => orderPosition.get(a.id)! - orderPosition.get(b.id)!,
+    );
     return {
       ...buildPaginatedResponse(data, total, page, limit),
       summary: { pendingCount },
@@ -102,13 +125,23 @@ export class OrdersService {
 
   async update(id: number, dto: UpdateOrderDto) {
     const order = await this.findOne(id);
-    if (order.status === OrderStatus.SOLD) throw new BadRequestException('No se puede modificar un pedido vendido');
+    if (order.status === OrderStatus.SOLD)
+      throw new BadRequestException('No se puede modificar un pedido vendido');
     if (dto.branchId) await this.branchesService.ensureExists(dto.branchId);
     if (dto.status === OrderStatus.SOLD) {
-      throw new BadRequestException('Para vender un pedido use convert-to-sale');
+      throw new BadRequestException(
+        'Para vender un pedido use convert-to-sale',
+      );
     }
-    if (dto.branchId && dto.branchId !== order.branchId && dto.items === undefined && order.items.length > 0) {
-      throw new BadRequestException('Para cambiar la sucursal de un pedido con items, envie tambien los items');
+    if (
+      dto.branchId &&
+      dto.branchId !== order.branchId &&
+      dto.items === undefined &&
+      order.items.length > 0
+    ) {
+      throw new BadRequestException(
+        'Para cambiar la sucursal de un pedido con items, envie tambien los items',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -132,31 +165,43 @@ export class OrdersService {
           detail: dto.detail,
           amount: dto.amount,
           deposit: dto.deposit,
-          depositPaymentMethod: dto.depositPaymentMethod ? toPrismaPaymentMethod(dto.depositPaymentMethod) : undefined,
+          depositPaymentMethod: dto.depositPaymentMethod
+            ? requireEnabledPayment(dto.depositPaymentMethod)
+            : undefined,
           dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
           status: dto.status,
         },
         include: this.orderInclude,
       });
 
-      if (dto.deposit !== undefined || dto.depositPaymentMethod !== undefined || dto.branchId !== undefined) {
+      if (
+        dto.deposit !== undefined ||
+        dto.depositPaymentMethod !== undefined ||
+        dto.branchId !== undefined
+      ) {
         await this.syncDepositCashMovement(
           tx,
           id,
           targetBranchId,
           order.createdByUserId ?? undefined,
           dto.deposit !== undefined ? dto.deposit : order.deposit,
-          dto.depositPaymentMethod ? toPrismaPaymentMethod(dto.depositPaymentMethod) : order.depositPaymentMethod,
+          dto.depositPaymentMethod
+            ? requireEnabledPayment(dto.depositPaymentMethod)
+            : order.depositPaymentMethod,
         );
       }
 
-      return tx.order.findUniqueOrThrow({ where: { id: updated.id }, include: this.orderInclude });
+      return tx.order.findUniqueOrThrow({
+        where: { id: updated.id },
+        include: this.orderInclude,
+      });
     });
   }
 
   async cancel(id: number) {
     const order = await this.findOne(id);
-    if (order.status === OrderStatus.SOLD) throw new BadRequestException('No se puede cancelar un pedido vendido');
+    if (order.status === OrderStatus.SOLD)
+      throw new BadRequestException('No se puede cancelar un pedido vendido');
     return this.prisma.$transaction(async (tx) => {
       await tx.orderItem.deleteMany({ where: { orderId: id } });
       return tx.order.update({
@@ -178,12 +223,26 @@ export class OrdersService {
     });
   }
 
-  async convertToSale(id: number, dto: ConvertOrderToSaleDto, createdByUserId?: number) {
+  async convertToSale(
+    id: number,
+    dto: ConvertOrderToSaleDto,
+    createdByUserId?: number,
+  ) {
     const order = await this.findOne(id);
-    if (order.status !== OrderStatus.PENDING) throw new BadRequestException('Solo se pueden vender pedidos pendientes');
-    const finalItems = dto.items ?? order.items
-      .filter((item): item is typeof item & { stockItemId: number } => item.stockItemId !== null)
-      .map((item) => ({ stockItemId: item.stockItemId, units: item.units, unitPrice: item.unitPrice }));
+    if (order.status !== OrderStatus.PENDING)
+      throw new BadRequestException('Solo se pueden vender pedidos pendientes');
+    const finalItems =
+      dto.items ??
+      order.items
+        .filter(
+          (item): item is typeof item & { stockItemId: number } =>
+            item.stockItemId !== null,
+        )
+        .map((item) => ({
+          stockItemId: item.stockItemId,
+          units: item.units,
+          unitPrice: item.unitPrice,
+        }));
 
     if (dto.items !== undefined) {
       await this.prisma.$transaction(async (tx) => {
@@ -200,6 +259,7 @@ export class OrdersService {
         branchId: order.branchId,
         customer: dto.customer || order.customer,
         amount: finalAmount,
+        discountPercentage: dto.discountPercentage,
         paymentMethod: dto.paymentMethod,
         date: dto.date,
         sourceOrderId: order.id,
@@ -224,7 +284,7 @@ export class OrdersService {
     branchId: number,
     createdByUserId: number | undefined,
     deposit: number | null | undefined,
-    paymentMethod: PaymentMethod | null | undefined,
+    paymentMethod: string | null | undefined,
   ) {
     if (!deposit || deposit <= 0) {
       await tx.cashMovement.deleteMany({ where: { orderId } });
@@ -240,13 +300,13 @@ export class OrdersService {
         source: 'ORDER_DEPOSIT',
         description: `Seña pedido #${orderId}`,
         amount: deposit,
-        paymentMethod: paymentMethod ?? PaymentMethod.Efectivo,
+        paymentMethod: paymentMethod ?? 'Efectivo',
         orderId,
       },
       update: {
         branchId,
         amount: deposit,
-        paymentMethod: paymentMethod ?? PaymentMethod.Efectivo,
+        paymentMethod: paymentMethod ?? 'Efectivo',
       },
     });
   }
@@ -258,12 +318,20 @@ export class OrdersService {
     items: CreateOrderItemDto[],
   ) {
     if (items.length === 0) return;
-    const stockItems = await tx.stockItem.findMany({ where: { id: { in: items.map((item) => item.stockItemId) } } });
+    const stockItems = await tx.stockItem.findMany({
+      where: { id: { in: items.map((item) => item.stockItemId) } },
+    });
 
     for (const item of items) {
-      const stockItem = stockItems.find((stock) => stock.id === item.stockItemId);
-      if (!stockItem) throw new NotFoundException(`Producto de stock ${item.stockItemId} no encontrado`);
-      const unitPrice = item.unitPrice ?? stockItem.finalPrice ?? stockItem.price;
+      const stockItem = stockItems.find(
+        (stock) => stock.id === item.stockItemId,
+      );
+      if (!stockItem)
+        throw new NotFoundException(
+          `Producto de stock ${item.stockItemId} no encontrado`,
+        );
+      const unitPrice =
+        item.unitPrice ?? stockItem.finalPrice ?? stockItem.price;
 
       await tx.orderItem.create({
         data: {

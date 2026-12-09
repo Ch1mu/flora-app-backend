@@ -1,0 +1,78 @@
+# Develop multitenant
+
+La nueva aplicación vive en develop. Flora sigue exclusivamente en release/release-flora. No aplicar estas migraciones ni usar las credenciales de Flora.
+
+## Ambiente local
+
+Requisitos: Node.js 22, Docker Desktop y npm ci.
+
+```sh
+npm run develop:prepare
+npm run start:dev
+```
+
+API: http://localhost:3100/api. PostgreSQL: localhost:5544, base nueva app_develop. El frontend se inicia con npm start desde su repositorio, en http://localhost:4200.
+
+La preparación genera credenciales aleatorias en .env.develop (ignorado por Git), aplica migraciones solo a app_develop y crea datos sintéticos. Es idempotente y conserva usuarios, contraseñas, configuración y planes existentes.
+
+Organizaciones de prueba: demo y otro tienen COMPLETO; base tiene BASE. Emails: admin@demo.local, usuario@demo.local y gestor@demo.local (reemplazar demo por el cliente). La contraseña está en DEVELOP_SEED_PASSWORD dentro de .env.develop. No subir ese archivo.
+
+## Arquitectura y permisos
+
+Una base dedicada contiene el catálogo en el esquema platform y un esquema por organización con usuarios, sucursales, catálogo y operaciones. X-Tenant-Slug resuelve la organización desde el catálogo; el navegador no puede elegir un nombre de esquema. Cada JWT está vinculado al ID de su organización.
+
+El acceso efectivo combina rol, sucursales asignadas y módulos contratados. Se aplica en la API, incluyendo IDs, agregados y transacciones, además de menús y botones.
+
+| Rol     | Operaciones                                                                                                 |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| ADMIN   | Todas las operaciones y administración dentro de los módulos de su plan; todas las sucursales de su cliente |
+| USUARIO | Consultar, crear y editar ventas; no eliminarlas. Consultar productos y categorías necesarios para vender   |
+| GESTOR  | Consultar reportes y caja; registrar cierres, sin editarlos ni eliminarlos                                  |
+
+USUARIO y GESTOR requieren sucursales asignadas. No se permite desactivar o degradar al último ADMIN activo. Cambiar estado, rol o plan afecta la siguiente solicitud, sin renovar el token.
+
+Los productos, categorías y proveedores se comparten entre sucursales del mismo cliente. Las ventas, pedidos, gastos y caja tienen sucursal. No se implementan inventarios de productos separados por sucursal.
+
+## Planes y organizaciones
+
+BASE habilita ventas, productos y caja; excluye reportes, pedidos y gastos. COMPLETO es un ejemplo con todos los módulos; no se definieron precios comerciales. Los planes y sus features son registros de base de datos; un ADMIN de cliente no puede cambiar su propio plan.
+
+```sh
+node --env-file=.env.develop scripts/manage-plan.cjs upsert archivo-plan.json
+node --env-file=.env.develop scripts/manage-plan.cjs assign demo BASE
+node --env-file=.env.develop scripts/provision-develop.cjs nuevo-cliente "Nuevo comercio" BASE
+```
+
+Ejemplo de archivo de plan:
+
+```json
+{
+  "id": "INTERMEDIO",
+  "name": "Intermedio",
+  "features": ["sales", "stock", "cash", "orders"]
+}
+```
+
+## Configuración
+
+ADMIN configura en la interfaz el multiplicador sobre costo, divisor de importación PDF, redondeo, descuentos habilitados, medios de pago e ítems del cierre. Se guarda por cliente en la base. La API valida y calcula los importes; distribuye descuentos en centavos conservando el total de venta.
+
+Los cambios no recalculan productos, ventas ni cierres anteriores. Los cierres guardan códigos, etiquetas e importes históricos; editarlos usa esa definición. Deshabilitar opciones evita reutilizar códigos con otro significado.
+
+## Verificación
+
+```sh
+npm run build
+npm test
+npm run test:isolation
+```
+
+Las pruebas de integración solo aceptan PostgreSQL local con base app_develop. Usan una API temporal en 3101 y prueban concurrencia entre clientes, SQL de búsquedas, sucursales, permisos, planes, revocaciones y configuración.
+
+## Hosting
+
+Los blueprints preparan servicios nuevos: app-develop-api y app-develop-web, desde develop, con autodeploy desactivado. No incluyen los nombres ni IDs de los servicios actuales de Flora. No crean servicios por agregarlos a Git.
+
+Para el hosting online se requiere una base nueva app_develop y credenciales nuevas. DATABASE_URL y CATALOG_DATABASE_URL deben apuntar a ella; la segunda debe incluir schema=platform. FRONTEND_URL debe contener el frontend nuevo, y DEVELOP_API_URL debe contener la API nueva terminada en /api. El backend rechaza otras bases; el frontend rechaza la URL de Flora.
+
+El hosting online queda pendiente de elegir servicios y base separados. Referencia: [Render Blueprint YAML](https://render.com/docs/blueprint-spec).

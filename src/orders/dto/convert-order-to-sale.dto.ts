@@ -1,10 +1,23 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsDateString, IsIn, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
-import { paymentMethodValues } from '../../common/payment-method';
+import {
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { CreateSaleItemDto } from '../../sales/dto/create-sale-item.dto';
 
 export class ConvertOrderToSaleDto {
-  @IsIn(paymentMethodValues)
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  discountPercentage?: number;
+
+  @IsString()
   paymentMethod: string;
 
   @IsOptional()
