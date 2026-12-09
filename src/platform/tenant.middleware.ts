@@ -1,3 +1,4 @@
+import { auditState } from '../audit/audit-request';
 import {
   Injectable,
   NestMiddleware,
@@ -21,7 +22,7 @@ export class TenantMiddleware implements NestMiddleware {
     if (!slug) return next(new BadRequestException('Falta X-Tenant-Slug'));
     try {
       const tenant = await this.platform.resolve(slug);
-      await tenantContext.run({ tenant }, async () => {
+      await tenantContext.run({ tenant, audit: auditState(req) }, async () => {
         const config = await this.platform
           .client()
           .tenantConfiguration.findUnique({ where: { id: 'default' } });

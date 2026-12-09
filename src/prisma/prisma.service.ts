@@ -1,3 +1,4 @@
+import { tenantContext } from '../platform/context';
 import { Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PlatformService } from '../platform/platform.service';
@@ -27,7 +28,14 @@ export class PrismaService {
           ].includes(property)
         )
           return undefined;
-        const client = platform.client();
+        const transaction = tenantContext.getStore()?.transaction;
+        if (transaction && property === '$transaction') {
+          return (work: unknown) =>
+            typeof work === 'function'
+              ? work(transaction)
+              : Promise.all(work as Promise<unknown>[]);
+        }
+        const client = transaction ?? platform.client();
         const value = Reflect.get(client, property);
         return typeof value === 'function' ? value.bind(client) : value;
       },

@@ -20,6 +20,7 @@ const resources: Record<string, string> = {
   BranchesController: 'branches',
   AdministrationController: 'administration',
   AuthController: 'auth',
+  AuditController: 'audit',
 };
 export function canAccess(
   role: string,
@@ -27,6 +28,7 @@ export function canAccess(
   method: string,
   handler: string,
 ) {
+  if (resource === 'auth' && handler === 'logout') return method === 'POST';
   if (resource === 'auth' || resource === 'branches')
     return method === 'GET' || (role === 'ADMIN' && resource === 'branches');
   if (resource === 'administration' && handler === 'configuration')

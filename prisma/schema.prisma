@@ -271,3 +271,51 @@ model BranchStock {
   @@id([stockItemId, branchId])
   @@index([branchId, units])
 }
+
+model AuditOperation {
+  id           String        @id @default(dbgenerated("(gen_random_uuid())::text"))
+  tenantSlug   String
+  actorId      Int?
+  actorName    String
+  actorEmail   String?
+  actorRole    String?
+  databaseUser String        @default(dbgenerated("SESSION_USER"))
+  source       String        @default("API")
+  action       String
+  resource     String
+  outcome      String
+  statusCode   Int?
+  method       String?
+  path         String?
+  sourceIp     String?
+  userAgent    String?
+  subject      String?
+  branchId     Int?
+  occurredAt   DateTime      @default(now()) @db.Timestamptz(3)
+  durationMs   Int?
+  changes      AuditChange[]
+
+  @@index([occurredAt, id])
+  @@index([actorId, occurredAt])
+  @@index([resource, action, occurredAt])
+  @@index([branchId, occurredAt])
+}
+
+model AuditChange {
+  id            BigInt         @id @default(autoincrement())
+  operationId   String
+  operation     AuditOperation @relation(fields: [operationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resource      String
+  recordId      String
+  entityLabel   String?
+  branchId      Int?
+  action        String
+  before        Json?
+  after         Json?
+  changedFields String[]
+  occurredAt    DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([operationId, id])
+  @@index([resource, recordId])
+  @@index([branchId, occurredAt])
+}

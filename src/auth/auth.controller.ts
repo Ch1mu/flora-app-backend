@@ -15,6 +15,11 @@ export class AuthController {
     return this.authService.login(dto);
   }
 
+  @Post('logout')
+  logout() {
+    return { success: true };
+  }
+
   @Get('me')
   me(@Req() request: Request & { user: RequestUser }) {
     return request.user;

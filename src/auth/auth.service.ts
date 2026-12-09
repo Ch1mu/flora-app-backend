@@ -38,6 +38,7 @@ export class AuthService {
       features: tenant.features,
       plan: tenant.plan,
     };
+    currentTenant().actor = safeUser;
     return {
       accessToken: await this.jwtService.signAsync({
         sub: user.id,

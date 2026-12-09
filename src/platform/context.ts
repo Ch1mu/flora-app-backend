@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import type { AuditRequestState } from '../audit/audit-request';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export type InventoryMode = 'SHARED' | 'PER_BRANCH';
@@ -20,6 +22,8 @@ export type TenantContext = {
     plan: string;
   };
   actor?: Actor;
+  audit?: AuditRequestState;
+  transaction?: Prisma.TransactionClient;
   settings?: TenantSettings;
 };
 export type TenantSettings = {

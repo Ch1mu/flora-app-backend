@@ -1,3 +1,6 @@
+import { AuditExceptionFilter } from './audit/audit-exception.filter';
+import { HttpAdapterHost } from '@nestjs/core';
+import { PlatformService } from './platform/platform.service';
 import { PrismaExceptionFilter } from './platform/prisma-exception.filter';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -14,7 +17,13 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
   app.use(helmet());
-  app.useGlobalFilters(new PrismaExceptionFilter());
+  app.useGlobalFilters(
+    new PrismaExceptionFilter(),
+    new AuditExceptionFilter(
+      app.get(HttpAdapterHost),
+      app.get(PlatformService),
+    ),
+  );
   app.enableCors({
     origin: config.get<string>('FRONTEND_URL') || 'http://localhost:4200',
     credentials: true,

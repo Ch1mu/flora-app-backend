@@ -1,9 +1,11 @@
+import { AuditModule } from './audit/audit.module';
+import { AuditInterceptor } from './audit/audit.interceptor';
 import { PlatformModule } from './platform/platform.module';
 import { AdministrationModule } from './administration/administration.module';
 import { AccessGuard } from './platform/access.guard';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { BranchesModule } from './branches/branches.module';
@@ -23,6 +25,7 @@ import { SuppliersModule } from './suppliers/suppliers.module';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env.develop' }),
     PlatformModule,
+    AuditModule,
     AdministrationModule,
     PrismaModule,
     UsersModule,
@@ -39,6 +42,7 @@ import { SuppliersModule } from './suppliers/suppliers.module';
   ],
   controllers: [AppController],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
   ],

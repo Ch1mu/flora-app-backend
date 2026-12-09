@@ -1,3 +1,4 @@
+const { developFixture } = require('./develop-fixture.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -6,7 +7,7 @@ const { PrismaClient } = require('@prisma/client');
 
 test(
   'API: aislamiento de clientes, sucursales, roles, planes y configuración',
-  { timeout: 120000 },
+  { timeout: 240000 },
   async (t) => {
     const url = new URL(process.env.DATABASE_URL);
     assert.equal(url.pathname, '/app_develop');
@@ -14,6 +15,7 @@ test(
       ['localhost', '127.0.0.1'].includes(url.hostname),
       'Las pruebas solo escriben en localhost',
     );
+    const fixture = await developFixture();
     const server = spawn(process.execPath, ['dist-develop/main.js'], {
       env: { ...process.env, PORT: '3101', NODE_ENV: 'test' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -27,6 +29,7 @@ test(
         await cleanup();
       } finally {
         server.kill();
+        await fixture.dispose();
       }
     });
     const base = 'http://127.0.0.1:3101/api';
@@ -46,7 +49,7 @@ test(
       const response = await fetch(base + route, {
         method,
         headers: {
-          ...(slug ? { 'X-Tenant-Slug': slug } : {}),
+          ...(slug ? { 'X-Tenant-Slug': fixture.slug(slug) } : {}),
           ...(token ? { Authorization: 'Bearer ' + token } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
@@ -57,7 +60,7 @@ test(
     }
     async function login(slug, role = 'admin') {
       const result = await api(slug, null, '/auth/login', 'POST', {
-        email: role + '@' + slug + '.local',
+        email: role + '@' + fixture.slug(slug) + '.local',
         password: process.env.DEVELOP_SEED_PASSWORD,
       });
       assert.equal(result.status, 201, JSON.stringify(result.data));
@@ -901,7 +904,7 @@ test(
           datasources: { db: { url: process.env.CATALOG_DATABASE_URL } },
         });
         const tenant = await catalog.tenant.findUnique({
-          where: { slug: 'demo' },
+          where: { slug: fixture.slug('demo') },
         });
         try {
           await catalog.tenant.update({

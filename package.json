@@ -24,7 +24,9 @@
     "test:isolation": "node --env-file=.env.develop --test test/platform.integration.test.cjs",
     "prebuild": "npm run prisma:generate",
     "develop:setup": "node scripts/setup-develop.cjs",
-    "develop:prepare": "npm run develop:setup && docker compose --env-file .env.develop -f compose.develop.yaml up -d --wait database && npm run build && npm run develop:db"
+    "develop:prepare": "npm run develop:setup && docker compose --env-file .env.develop -f compose.develop.yaml up -d --wait database && npm run build && npm run develop:db",
+    "develop:migrate": "node --env-file=.env.develop scripts/migrate-develop.cjs",
+    "test:audit": "node --env-file=.env.develop --test test/audit.integration.test.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
