@@ -1,3 +1,5 @@
+import { closurePrefill } from '../platform/closure-prefill';
+import { currentTenant } from '../platform/context';
 import { closureValues } from '../platform/closure';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -82,12 +84,20 @@ export class CashService {
         by: ['paymentMethod'],
         where,
         _sum: { amount: true },
-        _count: true,
+        _count: { _all: true },
         orderBy: { paymentMethod: 'asc' },
       }),
     ]);
 
+    const payments = byPaymentMethod.map((item) => ({
+      paymentMethod: item.paymentMethod
+        ? fromPrismaPaymentMethod(item.paymentMethod)
+        : null,
+      total: item._sum?.amount ?? 0,
+      count: typeof item._count === 'object' ? (item._count._all ?? 0) : 0,
+    }));
     return {
+      closurePrefill: closurePrefill(currentTenant().settings!, payments),
       total: total._sum.amount ?? 0,
       count: total._count,
       bySource: bySource.map((item) => ({
@@ -95,13 +105,7 @@ export class CashService {
         total: item._sum?.amount ?? 0,
         count: item._count,
       })),
-      byPaymentMethod: byPaymentMethod.map((item) => ({
-        paymentMethod: item.paymentMethod
-          ? fromPrismaPaymentMethod(item.paymentMethod)
-          : null,
-        total: item._sum?.amount ?? 0,
-        count: item._count,
-      })),
+      byPaymentMethod: payments,
     };
   }
 

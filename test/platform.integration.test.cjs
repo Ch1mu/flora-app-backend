@@ -501,6 +501,113 @@ test(
       },
     );
     await t.test(
+      'precarga cierres por fecha, sucursal y medios configurados sin cruzar clientes',
+      async () => {
+        const initial = (
+          await api('demo', admin.accessToken, '/administration/configuration')
+        ).data.settings;
+        const date = '2031-01-15';
+        const route =
+          '/cash/summary?from=' + date + '&to=' + date + '&branchId=' + branch;
+        try {
+          for (const [paymentMethod, amount, branchId, saleDate] of [
+            ['Efectivo', 40, branch, date],
+            ['Debito', 60, branch, date],
+            ['Transferencia', 20, branch, date],
+            ['Efectivo', 990, second, date],
+            ['Efectivo', 880, branch, '2031-01-16'],
+          ]) {
+            const created = await api(
+              'demo',
+              admin.accessToken,
+              '/sales',
+              'POST',
+              {
+                ...draft,
+                date: saleDate,
+                branchId,
+                paymentMethod,
+                amount,
+                items: [{ stockItemId: stock.id, units: 1, unitPrice: amount }],
+              },
+            );
+            assert.equal(created.status, 201, JSON.stringify(created.data));
+            saleIds.push(created.data.id);
+          }
+          const summary = await api('demo', admin.accessToken, route);
+          assert.equal(summary.status, 200);
+          assert.equal(summary.data.total, 120);
+          assert.deepEqual(summary.data.closurePrefill.items, {
+            cash: 40,
+            debit: 60,
+            transfer: 20,
+          });
+          assert.deepEqual(
+            summary.data.closurePrefill.unmappedPaymentMethods,
+            [],
+          );
+          const otherSummary = await api('otro', other.accessToken, route);
+          assert.equal(otherSummary.data.total, 0);
+          assert.deepEqual(otherSummary.data.closurePrefill.items, {
+            cash: 0,
+            debit: 0,
+            transfer: 0,
+          });
+          const settings = structuredClone(initial);
+          settings.closureItems = [
+            {
+              code: 'manual',
+              label: 'Manual',
+              enabled: true,
+              paymentMethodCodes: [],
+            },
+            {
+              code: 'digital',
+              label: 'Digital',
+              enabled: true,
+              paymentMethodCodes: ['Debito', 'Transferencia'],
+            },
+          ];
+          const saved = await api(
+            'demo',
+            admin.accessToken,
+            '/administration/configuration',
+            'PUT',
+            settings,
+          );
+          assert.equal(saved.status, 200, JSON.stringify(saved.data));
+          const grouped = (await api('demo', manager.accessToken, route)).data
+            .closurePrefill;
+          assert.deepEqual(grouped.items, { manual: 0, digital: 80 });
+          assert.deepEqual(
+            grouped.unmappedPaymentMethods.map((item) => item.paymentMethod),
+            ['Efectivo'],
+          );
+          settings.closureItems[0].paymentMethodCodes = ['Debito'];
+          assert.equal(
+            (
+              await api(
+                'demo',
+                admin.accessToken,
+                '/administration/configuration',
+                'PUT',
+                settings,
+              )
+            ).status,
+            400,
+          );
+        } finally {
+          await api(
+            'demo',
+            admin.accessToken,
+            '/administration/configuration',
+            'PUT',
+            initial,
+          );
+        }
+      },
+    );
+    await t.test(
       'inventario configurable: cantidades por sucursal, catálogo común y conservación',
       async () => {
         const initial = (

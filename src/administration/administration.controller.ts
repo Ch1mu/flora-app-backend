@@ -1,3 +1,4 @@
+import { withClosurePaymentMappings } from '../platform/closure-prefill';
 import { InventoryService } from '../stock/inventory.service';
 import {
   BadRequestException,
@@ -64,7 +65,15 @@ export class AdministrationController {
       throw new BadRequestException(
         'Los descuentos deben incluir cero, ser únicos y respetar el máximo',
       );
-    const { inventoryMigrationBranchId, ...settings } = dto;
+    const { inventoryMigrationBranchId, ...provided } = dto;
+    const settings = withClosurePaymentMappings(provided);
+    const assigned = settings.closureItems
+      .filter((item) => item.enabled)
+      .flatMap((item) => item.paymentMethodCodes ?? []);
+    if (new Set(assigned).size !== assigned.length)
+      throw new BadRequestException(
+        'Cada medio de pago puede precargar un solo ítem de cierre habilitado',
+      );
     await this.prisma.$transaction(
       async (tx) => {
         await this.inventory.configure(

@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayUnique,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -39,6 +40,15 @@ class ConfigItemDto {
   @IsString() @Length(1, 80) label: string;
   @IsBoolean() enabled: boolean;
 }
+class ClosureItemDto extends ConfigItemDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(/^[a-zA-Z][a-zA-Z0-9_-]{0,49}$/, { each: true })
+  paymentMethodCodes?: string[];
+}
 export class ConfigurationDto {
   @IsDefined()
   @ValidateNested()
@@ -60,6 +70,6 @@ export class ConfigurationDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(50)
   @ValidateNested({ each: true })
-  @Type(() => ConfigItemDto)
-  closureItems: ConfigItemDto[];
+  @Type(() => ClosureItemDto)
+  closureItems: ClosureItemDto[];
 }

@@ -5,7 +5,8 @@ import {
 } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { PlatformService } from './platform.service';
-import { tenantContext } from './context';
+import { TenantSettings, tenantContext } from './context';
+import { withClosurePaymentMappings } from './closure-prefill';
 
 @Injectable()
 export class TenantMiddleware implements NestMiddleware {
@@ -25,7 +26,9 @@ export class TenantMiddleware implements NestMiddleware {
           .client()
           .tenantConfiguration.findUnique({ where: { id: 'default' } });
         if (!config) throw new Error('Tenant sin configuración');
-        tenantContext.getStore()!.settings = config.settings as any;
+        tenantContext.getStore()!.settings = withClosurePaymentMappings(
+          config.settings as unknown as TenantSettings,
+        );
         next();
       });
     } catch (error) {

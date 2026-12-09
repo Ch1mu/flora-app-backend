@@ -61,6 +61,8 @@ ADMIN configura en la interfaz el multiplicador sobre costo, divisor de importac
 
 Los cambios no recalculan productos, ventas ni cierres anteriores. Los cierres guardan códigos, etiquetas e importes históricos; editarlos usa esa definición. Deshabilitar opciones evita reutilizar códigos con otro significado.
 
+Los ítems del cierre admiten paymentMethodCodes (lista de códigos de medios de pago) para precargar sus importes. Un medio puede alimentar un solo ítem habilitado; un ítem puede sumar varios medios. Una lista vacía deja el importe para carga manual. La configuración original se vincula automáticamente a Efectivo, Debito y Transferencia. No se modifica ningún cierre histórico. El resumen de caja devuelve closurePrefill con los ingresos registrados de la fecha y sucursal, incluyendo señas y saldos efectivamente cobrados, sin duplicar ventas provenientes de pedidos. Los medios sin vínculo se informan por separado.
+
 ## Verificación
 
 ```sh

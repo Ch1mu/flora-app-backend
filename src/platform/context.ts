@@ -27,7 +27,12 @@ export type TenantSettings = {
   pricing: { multiplier: number; pdfDivisor: number; roundingStep: number };
   discounts: { maxPercentage: number; percentages: number[] };
   paymentMethods: { code: string; label: string; enabled: boolean }[];
-  closureItems: { code: string; label: string; enabled: boolean }[];
+  closureItems: {
+    code: string;
+    label: string;
+    enabled: boolean;
+    paymentMethodCodes?: string[];
+  }[];
 };
 export const tenantContext = new AsyncLocalStorage<TenantContext>();
 export function currentTenant() {
@@ -45,9 +50,24 @@ export const defaultSettings: TenantSettings = {
     { code: 'Transferencia', label: 'Transferencia', enabled: true },
   ],
   closureItems: [
-    { code: 'cash', label: 'Efectivo', enabled: true },
-    { code: 'debit', label: 'Débito', enabled: true },
-    { code: 'transfer', label: 'Transferencias', enabled: true },
+    {
+      code: 'cash',
+      label: 'Efectivo',
+      enabled: true,
+      paymentMethodCodes: ['Efectivo'],
+    },
+    {
+      code: 'debit',
+      label: 'Débito',
+      enabled: true,
+      paymentMethodCodes: ['Debito'],
+    },
+    {
+      code: 'transfer',
+      label: 'Transferencias',
+      enabled: true,
+      paymentMethodCodes: ['Transferencia'],
+    },
   ],
 };
 export function roundAmount(value: number, step: number) {
