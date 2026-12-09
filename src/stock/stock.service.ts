@@ -1,3 +1,4 @@
+import { InventoryService } from './inventory.service';
 import { priceFromCost } from '../platform/pricing';
 import { currentTenant } from '../platform/context';
 import {
@@ -20,28 +21,40 @@ import { UpdateStockUnitsDto } from './dto/update-stock-units.dto';
 
 @Injectable()
 export class StockService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inventory: InventoryService = new InventoryService(prisma),
+  ) {}
 
   async create(dto: CreateStockItemDto) {
+    this.inventory.validateUnits(dto.units ?? 0);
     const category = await this.resolveCategory(dto.categoryId, dto.category);
     const finalPrice =
       dto.finalPrice ?? dto.price ?? priceFromCost(dto.costPrice ?? 0);
-    return this.prisma.stockItem.create({
-      data: {
-        name: dto.name,
-        category: category.name,
-        categoryId: category.id,
-        units: dto.units ?? 0,
-        priority: dto.priority,
-        costPrice: dto.costPrice,
-        finalPrice,
-        price: finalPrice,
-      },
-      include: { categoryRef: true },
+    return this.prisma.$transaction(async (tx) => {
+      const mode = await this.inventory.lock(tx);
+      const branchId = await this.inventory.branch(dto.branchId, mode, tx);
+      const item = await tx.stockItem.create({
+        data: {
+          name: dto.name,
+          category: category.name,
+          categoryId: category.id,
+          units: mode === 'SHARED' ? (dto.units ?? 0) : 0,
+          priority: dto.priority,
+          costPrice: dto.costPrice,
+          finalPrice,
+          price: finalPrice,
+        },
+        include: { categoryRef: true },
+      });
+      if (mode === 'PER_BRANCH')
+        await this.inventory.set(tx, item.id, dto.units ?? 0, branchId, mode);
+      return (await this.inventory.project([item], branchId, tx, mode))[0];
     });
   }
-
   async findAll(query: QueryStockDto) {
+    const mode = this.inventory.mode();
+    const branchId = await this.inventory.branch(query.branchId, mode);
     const where: Prisma.StockItemWhereInput = {
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
     };
@@ -76,7 +89,7 @@ export class StockService {
         orderBy: [{ priority: 'asc' }, { name: 'asc' }, { id: 'asc' }],
       });
       return buildPaginatedResponse(
-        items,
+        await this.inventory.project(items, branchId, this.prisma, mode),
         Number(counts[0].total),
         page,
         limit,
@@ -93,20 +106,28 @@ export class StockService {
       }),
       this.prisma.stockItem.count({ where }),
     ]);
-    return buildPaginatedResponse(data, total, page, limit);
+    return buildPaginatedResponse(
+      await this.inventory.project(data, branchId, this.prisma, mode),
+      total,
+      page,
+      limit,
+    );
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, requestedBranchId?: number) {
+    const mode = this.inventory.mode();
+    const branchId = await this.inventory.branch(requestedBranchId, mode);
     const item = await this.prisma.stockItem.findUnique({
       where: { id },
       include: { categoryRef: true },
     });
     if (!item) throw new NotFoundException('Producto de stock no encontrado');
-    return item;
+    return (
+      await this.inventory.project([item], branchId, this.prisma, mode)
+    )[0];
   }
-
   async update(id: number, dto: UpdateStockItemDto) {
-    await this.findOne(id);
+    if (dto.units !== undefined) this.inventory.validateUnits(dto.units);
     const category =
       dto.categoryId || dto.category
         ? await this.resolveCategory(dto.categoryId, dto.category)
@@ -115,51 +136,49 @@ export class StockService {
       dto.finalPrice ??
       dto.price ??
       (dto.costPrice !== undefined ? priceFromCost(dto.costPrice) : undefined);
-    return this.prisma.stockItem.update({
-      where: { id },
-      data: {
-        name: dto.name,
-        category: category?.name,
-        categoryId: category?.id,
-        units: dto.units,
-        priority: dto.priority,
-        costPrice: dto.costPrice,
-        finalPrice,
-        price: finalPrice,
-      },
-      include: { categoryRef: true },
+    return this.prisma.$transaction(async (tx) => {
+      const mode = await this.inventory.lock(tx);
+      const branchId = await this.inventory.branch(dto.branchId, mode, tx);
+      if (!(await tx.stockItem.findUnique({ where: { id } })))
+        throw new NotFoundException('Producto de stock no encontrado');
+      const item = await tx.stockItem.update({
+        where: { id },
+        data: {
+          name: dto.name,
+          category: category?.name,
+          categoryId: category?.id,
+          units: mode === 'SHARED' ? dto.units : undefined,
+          priority: dto.priority,
+          costPrice: dto.costPrice,
+          finalPrice,
+          price: finalPrice,
+        },
+        include: { categoryRef: true },
+      });
+      if (mode === 'PER_BRANCH' && dto.units !== undefined)
+        await this.inventory.set(tx, id, dto.units, branchId, mode);
+      return (await this.inventory.project([item], branchId, tx, mode))[0];
     });
   }
-
-  async updateUnits(id: number, dto: UpdateStockUnitsDto) {
-    await this.findOne(id);
-    return this.prisma.stockItem.update({
-      where: { id },
-      data: { units: dto.units },
-    });
+  updateUnits(id: number, dto: UpdateStockUnitsDto) {
+    return this.update(id, { units: dto.units, branchId: dto.branchId });
   }
-
   async remove(id: number) {
-    await this.findOne(id);
-    const saleItems = await this.prisma.saleItem.count({
-      where: { stockItemId: id },
+    return this.prisma.$transaction(async (tx) => {
+      await this.inventory.lock(tx);
+      if (!(await tx.stockItem.findUnique({ where: { id } })))
+        throw new NotFoundException('Producto de stock no encontrado');
+      if ((await tx.saleItem.count({ where: { stockItemId: id } })) > 0)
+        throw new BadRequestException(
+          'No se puede eliminar un producto que ya fue usado en ventas',
+        );
+      if ((await tx.orderItem.count({ where: { stockItemId: id } })) > 0)
+        throw new BadRequestException(
+          'No se puede eliminar un producto que esta usado en pedidos',
+        );
+      return tx.stockItem.delete({ where: { id } });
     });
-    if (saleItems > 0) {
-      throw new BadRequestException(
-        'No se puede eliminar un producto que ya fue usado en ventas',
-      );
-    }
-    const orderItems = await this.prisma.orderItem.count({
-      where: { stockItemId: id },
-    });
-    if (orderItems > 0) {
-      throw new BadRequestException(
-        'No se puede eliminar un producto que esta usado en pedidos',
-      );
-    }
-    return this.prisma.stockItem.delete({ where: { id } });
   }
-
   async importPdf(
     file: Express.Multer.File | undefined,
     dto: ImportStockPdfDto,

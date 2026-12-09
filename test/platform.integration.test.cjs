@@ -486,6 +486,293 @@ test(
       },
     );
     await t.test(
+      'inventario configurable: cantidades por sucursal, catálogo común y conservación',
+      async () => {
+        const initial = (
+          await api('demo', admin.accessToken, '/administration/configuration')
+        ).data.settings;
+        const otherInitial = (
+          await api('otro', other.accessToken, '/administration/configuration')
+        ).data.settings;
+        const ids = [];
+        const config = {
+          ...structuredClone(initial),
+          inventory: { mode: 'PER_BRANCH' },
+        };
+        const get = async (id, branchId) =>
+          api(
+            'demo',
+            admin.accessToken,
+            '/stock/' + id + '?branchId=' + branchId,
+          );
+        try {
+          const created = await api(
+            'demo',
+            admin.accessToken,
+            '/stock',
+            'POST',
+            {
+              name: 'Inventario configurable ' + Date.now(),
+              categoryId: category.id,
+              units: 8,
+              costPrice: 10,
+              finalPrice: 25,
+              branchId: branch,
+            },
+          );
+          assert.equal(created.status, 201, JSON.stringify(created.data));
+          const id = created.data.id;
+          ids.push(id);
+          assert.equal((await get(id, second)).data.units, 8);
+          assert.equal(
+            (
+              await api(
+                'demo',
+                admin.accessToken,
+                '/administration/configuration',
+                'PUT',
+                config,
+              )
+            ).status,
+            400,
+          );
+          assert.equal((await get(id, branch)).data.units, 8);
+          assert.equal(
+            (
+              await api(
+                'demo',
+                admin.accessToken,
+                '/administration/configuration',
+                'PUT',
+                { ...config, inventoryMigrationBranchId: 999999 },
+              )
+            ).status,
+            404,
+          );
+          const saved = await api(
+            'demo',
+            admin.accessToken,
+            '/administration/configuration',
+            'PUT',
+            { ...config, inventoryMigrationBranchId: branch },
+          );
+          assert.equal(saved.status, 200, JSON.stringify(saved.data));
+          assert.equal(saved.data.inventoryMigrationBranchId, undefined);
+          assert.equal((await get(id, branch)).data.units, 8);
+          assert.equal((await get(id, second)).data.units, 0);
+          assert.equal(
+            (
+              await api(
+                'demo',
+                admin.accessToken,
+                '/administration/configuration',
+                'PUT',
+                config,
+              )
+            ).status,
+            200,
+          );
+          assert.equal((await get(id, branch)).data.units, 8);
+          assert.equal(
+            (await api('demo', admin.accessToken, '/stock')).status,
+            400,
+          );
+          assert.equal(
+            (
+              await api(
+                'demo',
+                user.accessToken,
+                '/stock/' + id + '?branchId=' + second,
+              )
+            ).status,
+            403,
+          );
+          assert.equal(
+            (
+              await api(
+                'demo',
+                user.accessToken,
+                '/stock/' + id + '?branchId=' + branch,
+              )
+            ).status,
+            200,
+          );
+          assert.equal(
+            (
+              await api(
+                'demo',
+                user.accessToken,
+                '/stock/' + id + '/units',
+                'PATCH',
+                { units: 30, branchId: branch },
+              )
+            ).status,
+            403,
+          );
+          assert.equal(
+            (
+              await api(
+                'demo',
+                user.accessToken,
+                '/administration/configuration',
+                'PUT',
+                initial,
+              )
+            ).status,
+            403,
+          );
+          for (const [branchId, units] of [
+            [branch, 5],
+            [second, 9],
+          ]) {
+            const edited = await api(
+              'demo',
+              admin.accessToken,
+              '/stock/' + id + '/units',
+              'PATCH',
+              { branchId, units },
+            );
+            assert.equal(edited.status, 200, JSON.stringify(edited.data));
+            assert.equal(edited.data.units, units);
+          }
+          const edited = await api(
+            'demo',
+            admin.accessToken,
+            '/stock/' + id,
+            'PATCH',
+            { branchId: second, finalPrice: 99 },
+          );
+          assert.equal(edited.status, 200);
+          assert.equal((await get(id, branch)).data.finalPrice, 99);
+          assert.equal((await get(id, branch)).data.units, 5);
+          assert.equal((await get(id, second)).data.units, 9);
+          const search = await api(
+            'demo',
+            admin.accessToken,
+            '/stock?branchId=' +
+              second +
+              '&search=' +
+              encodeURIComponent(created.data.name),
+          );
+          assert.equal(search.status, 200, JSON.stringify(search.data));
+          assert.equal(
+            search.data.data.find((item) => item.id === id).units,
+            9,
+          );
+          const lowA = await api(
+            'demo',
+            manager.accessToken,
+            '/reports/low-stock?threshold=6&branchId=' + branch,
+          );
+          assert.equal(lowA.status, 200, JSON.stringify(lowA.data));
+          assert.ok(
+            lowA.data.some((item) => item.id === id && item.units === 5),
+          );
+          const lowB = await api(
+            'demo',
+            admin.accessToken,
+            '/reports/low-stock?threshold=6&branchId=' + second,
+          );
+          assert.equal(lowB.status, 200);
+          assert.ok(!lowB.data.some((item) => item.id === id));
+          const newItem = await api(
+            'demo',
+            admin.accessToken,
+            '/stock',
+            'POST',
+            {
+              name: 'Nuevo stock por sucursal',
+              categoryId: category.id,
+              branchId: second,
+              units: 4,
+              costPrice: 1,
+              finalPrice: 3,
+            },
+          );
+          assert.equal(newItem.status, 201, JSON.stringify(newItem.data));
+          ids.push(newItem.data.id);
+          assert.equal((await get(newItem.data.id, branch)).data.units, 0);
+          assert.equal((await get(newItem.data.id, second)).data.units, 4);
+          assert.deepEqual(
+            (
+              await api(
+                'otro',
+                other.accessToken,
+                '/administration/configuration',
+              )
+            ).data.settings,
+            otherInitial,
+          );
+          assert.equal(
+            (
+              await api(
+                'demo',
+                admin.accessToken,
+                '/administration/configuration',
+                'PUT',
+                initial,
+              )
+            ).status,
+            200,
+          );
+          assert.equal((await get(id, branch)).data.units, 14);
+          assert.equal((await get(id, second)).data.units, 14);
+          assert.equal((await get(newItem.data.id, branch)).data.units, 4);
+          const race = await Promise.all([
+            api(
+              'demo',
+              admin.accessToken,
+              '/administration/configuration',
+              'PUT',
+              { ...config, inventoryMigrationBranchId: branch },
+            ),
+            api('demo', admin.accessToken, '/stock/' + id + '/units', 'PATCH', {
+              branchId: second,
+              units: 11,
+            }),
+          ]);
+          for (const response of race)
+            assert.equal(response.status, 200, JSON.stringify(response.data));
+          const quantities = [
+            (await get(id, branch)).data.units,
+            (await get(id, second)).data.units,
+          ];
+          assert.ok(
+            JSON.stringify(quantities) === '[11,0]' ||
+              JSON.stringify(quantities) === '[14,11]',
+            JSON.stringify(quantities),
+          );
+          assert.equal(
+            (
+              await api(
+                'demo',
+                admin.accessToken,
+                '/administration/configuration',
+                'PUT',
+                initial,
+              )
+            ).status,
+            200,
+          );
+          assert.equal(
+            (await get(id, branch)).data.units,
+            quantities[0] + quantities[1],
+          );
+        } finally {
+          await api(
+            'demo',
+            admin.accessToken,
+            '/administration/configuration',
+            'PUT',
+            initial,
+          );
+          for (const id of ids)
+            await api('demo', admin.accessToken, '/stock/' + id, 'DELETE');
+        }
+      },
+    );
+
+    await t.test(
       'cambiar el plan revoca módulos sin renovar el token',
       async () => {
         const catalog = new Catalog({

@@ -31,7 +31,7 @@ El acceso efectivo combina rol, sucursales asignadas y módulos contratados. Se 
 
 USUARIO y GESTOR requieren sucursales asignadas. No se permite desactivar o degradar al último ADMIN activo. Cambiar estado, rol o plan afecta la siguiente solicitud, sin renovar el token.
 
-Los productos, categorías y proveedores se comparten entre sucursales del mismo cliente. Las ventas, pedidos, gastos y caja tienen sucursal. No se implementan inventarios de productos separados por sucursal.
+Los productos, categorías y proveedores se comparten entre sucursales del mismo cliente. Las ventas, pedidos, gastos y caja tienen sucursal. Las cantidades pueden compartirse o separarse por sucursal mediante la configuración del cliente.
 
 ## Planes y organizaciones
 
@@ -76,3 +76,11 @@ Los blueprints preparan servicios nuevos: app-develop-api y app-develop-web, des
 Para el hosting online se requiere una base nueva app_develop y credenciales nuevas. DATABASE_URL y CATALOG_DATABASE_URL deben apuntar a ella; la segunda debe incluir schema=platform. FRONTEND_URL debe contener el frontend nuevo, y DEVELOP_API_URL debe contener la API nueva terminada en /api. El backend rechaza otras bases; el frontend rechaza la URL de Flora.
 
 El hosting online queda pendiente de elegir servicios y base separados. Referencia: [Render Blueprint YAML](https://render.com/docs/blueprint-spec).
+
+## Inventario configurable
+
+El parámetro settings.inventory.mode admite SHARED (existencias comunes) y PER_BRANCH (cantidades independientes por sucursal). El catálogo y los precios permanecen comunes dentro del cliente. ADMIN puede cambiarlo desde Configuración. Los clientes existentes se inicializan en SHARED conservando las cantidades actuales.
+
+Al pasar a PER_BRANCH se debe enviar inventoryMigrationBranchId, que identifica la sucursal que recibe las existencias compartidas actuales; las restantes comienzan con cero. Este dato de transición no se guarda como configuración. Al volver a SHARED se suman las cantidades por producto y se unifica el inventario.
+
+La transición es atómica y se coordina con las escrituras de cantidades mediante bloqueos de base de datos. Las consultas de productos, la búsqueda SQL, los selectores de ventas/pedidos y los reportes de bajo stock usan las cantidades de la sucursal seleccionada. En modo PER_BRANCH, branchId es obligatorio para consultar o editar existencias; se validan las sucursales asignadas del usuario. Las cantidades se administran desde Productos.

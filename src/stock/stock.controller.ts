@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CreateStockItemDto } from './dto/create-stock-item.dto';
 import { ImportStockPdfDto } from './dto/import-stock-pdf.dto';
@@ -23,7 +35,10 @@ export class StockController {
 
   @Post('import-pdf')
   @UseInterceptors(FileInterceptor('file'))
-  importPdf(@UploadedFile() file: Express.Multer.File, @Body() dto: ImportStockPdfDto) {
+  importPdf(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: ImportStockPdfDto,
+  ) {
     return this.stockService.importPdf(file, dto);
   }
 
@@ -34,17 +49,26 @@ export class StockController {
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.stockService.findOne(id);
+  findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: QueryStockDto,
+  ) {
+    return this.stockService.findOne(id, query.branchId);
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateStockItemDto) {
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateStockItemDto,
+  ) {
     return this.stockService.update(id, dto);
   }
 
   @Patch(':id/units')
-  updateUnits(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateStockUnitsDto) {
+  updateUnits(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateStockUnitsDto,
+  ) {
     return this.stockService.updateUnits(id, dto);
   }
 

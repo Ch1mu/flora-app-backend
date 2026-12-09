@@ -10,7 +10,9 @@ test('product search transfers only page IDs and rows, preserving totals and par
   const prisma = {
     $queryRaw: (sql) => {
       queries.push(sql);
-      return Promise.resolve(queries.length === 1 ? [{ id: 12 }] : [{ total: 25n }]);
+      return Promise.resolve(
+        queries.length === 1 ? [{ id: 12 }] : [{ total: 25n }],
+      );
     },
     $transaction: (operations) => Promise.all(operations),
     stockItem: {
@@ -20,7 +22,11 @@ test('product search transfers only page IDs and rows, preserving totals and par
       },
     },
   };
-  const result = await new StockService(prisma).findAll({ search: 'CLÁSICA 15', categoryId: 4, page: 2, limit: 20 });
+  const result = await new StockService(prisma, {
+    mode: () => 'SHARED',
+    branch: async () => undefined,
+    project: async (rows) => rows,
+  }).findAll({ search: 'CLÁSICA 15', categoryId: 4, page: 2, limit: 20 });
   assert.deepEqual(result.data, products);
   assert.equal(result.meta.total, 25);
   assert.equal(result.meta.totalPages, 2);
@@ -44,17 +50,42 @@ test('category report combines product aggregates and includes deleted products'
       },
     },
     stockItem: {
-      findMany: async () => [1, 2].map((id) => ({ id, categoryId: 5, category: 'Plantas', categoryRef: { name: 'Plantas' } })),
+      findMany: async () =>
+        [1, 2].map((id) => ({
+          id,
+          categoryId: 5,
+          category: 'Plantas',
+          categoryRef: { name: 'Plantas' },
+        })),
     },
   };
-  const result = await new ReportsService(prisma).salesByCategory({ branchId: 1, from: '2026-10-20', to: '2026-10-20' });
+  const result = await new ReportsService(prisma).salesByCategory({
+    branchId: 1,
+    from: '2026-10-20',
+    to: '2026-10-20',
+  });
   assert.deepEqual(result, [
-    { categoryId: 5, category: 'Plantas', total: 300, units: 5, percentage: 75 },
-    { categoryId: null, category: 'Sin categoria', total: 100, units: 1, percentage: 25 },
+    {
+      categoryId: 5,
+      category: 'Plantas',
+      total: 300,
+      units: 5,
+      percentage: 75,
+    },
+    {
+      categoryId: null,
+      category: 'Sin categoria',
+      total: 100,
+      units: 1,
+      percentage: 25,
+    },
   ]);
 });
 
 test('empty category report returns no rows', async () => {
-  const prisma = { saleItem: { groupBy: async () => [] }, stockItem: { findMany: async () => [] } };
+  const prisma = {
+    saleItem: { groupBy: async () => [] },
+    stockItem: { findMany: async () => [] },
+  };
   assert.deepEqual(await new ReportsService(prisma).salesByCategory({}), []);
 });

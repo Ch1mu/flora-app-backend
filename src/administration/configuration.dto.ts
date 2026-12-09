@@ -7,6 +7,8 @@ import {
   IsBoolean,
   IsIn,
   IsNumber,
+  IsInt,
+  IsOptional,
   IsString,
   Length,
   Matches,
@@ -14,6 +16,9 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+class InventoryDto {
+  @IsIn(['SHARED', 'PER_BRANCH']) mode: 'SHARED' | 'PER_BRANCH';
+}
 class PricingDto {
   @IsNumber() @Min(0.01) @Max(1000) multiplier: number;
   @IsNumber() @Min(0.01) @Max(1000) pdfDivisor: number;
@@ -35,6 +40,11 @@ class ConfigItemDto {
   @IsBoolean() enabled: boolean;
 }
 export class ConfigurationDto {
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => InventoryDto)
+  inventory: InventoryDto;
+  @IsOptional() @IsInt() @Min(1) inventoryMigrationBranchId?: number;
   @IsDefined() @ValidateNested() @Type(() => PricingDto) pricing: PricingDto;
   @IsDefined()
   @ValidateNested()

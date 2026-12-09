@@ -37,6 +37,7 @@ model User {
 }
 
 model Branch {
+  stock         BranchStock[]
   users         UserBranch[]
   id            Int            @id @default(autoincrement())
   name          String         @unique
@@ -66,20 +67,21 @@ model Supplier {
 }
 
 model StockItem {
-  id          Int              @id @default(autoincrement())
-  name        String
-  category    String
-  categoryId  Int?
-  categoryRef ProductCategory? @relation(fields: [categoryId], references: [id])
-  units       Int
-  priority    Int              @default(999)
-  price       Float
-  costPrice   Float?
-  finalPrice  Float?
-  saleItems   SaleItem[]
-  orderItems  OrderItem[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  branchStocks BranchStock[]
+  id           Int              @id @default(autoincrement())
+  name         String
+  category     String
+  categoryId   Int?
+  categoryRef  ProductCategory? @relation(fields: [categoryId], references: [id])
+  units        Int
+  priority     Int              @default(999)
+  price        Float
+  costPrice    Float?
+  finalPrice   Float?
+  saleItems    SaleItem[]
+  orderItems   OrderItem[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
   @@index([categoryId])
   @@index([name])
@@ -255,4 +257,17 @@ model TenantConfiguration {
   id        String   @id @default("default")
   settings  Json
   updatedAt DateTime @updatedAt
+}
+
+model BranchStock {
+  stockItemId Int
+  stockItem   StockItem @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
+  branchId    Int
+  branch      Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  units       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@id([stockItemId, branchId])
+  @@index([branchId, units])
 }

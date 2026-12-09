@@ -9,6 +9,7 @@ const scoped = new Set([
   'CashMovement',
   'CashClosure',
   'Branch',
+  'BranchStock',
   'SaleItem',
   'OrderItem',
 ]);

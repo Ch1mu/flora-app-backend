@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+export type InventoryMode = 'SHARED' | 'PER_BRANCH';
 export type Role = 'ADMIN' | 'USUARIO' | 'GESTOR';
 export type Actor = {
   id: number;
@@ -22,6 +23,7 @@ export type TenantContext = {
   settings?: TenantSettings;
 };
 export type TenantSettings = {
+  inventory: { mode: InventoryMode };
   pricing: { multiplier: number; pdfDivisor: number; roundingStep: number };
   discounts: { maxPercentage: number; percentages: number[] };
   paymentMethods: { code: string; label: string; enabled: boolean }[];
@@ -34,6 +36,7 @@ export function currentTenant() {
   return value;
 }
 export const defaultSettings: TenantSettings = {
+  inventory: { mode: 'SHARED' },
   pricing: { multiplier: 2.58, pdfDivisor: 2, roundingStep: 10 },
   discounts: { maxPercentage: 20, percentages: [0, 5, 10, 15, 20] },
   paymentMethods: [

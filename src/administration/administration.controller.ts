@@ -1,3 +1,4 @@
+import { InventoryService } from '../stock/inventory.service';
 import {
   BadRequestException,
   Body,
@@ -27,7 +28,10 @@ const userSelect = {
 } as const;
 @Controller('administration')
 export class AdministrationController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inventory: InventoryService,
+  ) {}
   @Get('configuration')
   configuration() {
     const { tenant, settings } = currentTenant();
@@ -60,12 +64,24 @@ export class AdministrationController {
       throw new BadRequestException(
         'Los descuentos deben incluir cero, ser únicos y respetar el máximo',
       );
-    await this.prisma.tenantConfiguration.update({
-      where: { id: 'default' },
-      data: { settings: JSON.parse(JSON.stringify(dto)) },
-    });
-    return dto;
+    const { inventoryMigrationBranchId, ...settings } = dto;
+    await this.prisma.$transaction(
+      async (tx) => {
+        await this.inventory.configure(
+          tx,
+          settings.inventory.mode,
+          inventoryMigrationBranchId,
+        );
+        await tx.tenantConfiguration.update({
+          where: { id: 'default' },
+          data: { settings: JSON.parse(JSON.stringify(settings)) },
+        });
+      },
+      { timeout: 15000 },
+    );
+    return settings;
   }
+
   @Get('users')
   async users() {
     return (
