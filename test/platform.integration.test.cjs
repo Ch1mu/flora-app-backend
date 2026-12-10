@@ -1,3 +1,4 @@
+const ExcelJS = require('exceljs');
 const { developFixture } = require('./develop-fixture.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -883,6 +884,197 @@ test(
             (await get(id, branch)).data.units,
             quantities[0] + quantities[1],
           );
+        } finally {
+          await api(
+            'demo',
+            admin.accessToken,
+            '/administration/configuration',
+            'PUT',
+            initial,
+          );
+          for (const id of ids)
+            await api('demo', admin.accessToken, '/stock/' + id, 'DELETE');
+        }
+      },
+    );
+
+    await t.test(
+      'Excel de Orbenda importa precios, prioridades y existencias sin cruzar sucursales',
+      async () => {
+        const initial = (
+          await api('demo', admin.accessToken, '/administration/configuration')
+        ).data.settings;
+        const name = 'Excel Orbenda ' + Date.now();
+        const headers = [
+          'Categoría',
+          'Producto',
+          'Precio de costo',
+          'Precio de venta',
+          'Existencias',
+          'Prioridad',
+        ];
+        async function upload(
+          rows,
+          branchId = branch,
+          token = admin.accessToken,
+        ) {
+          const workbook = new ExcelJS.Workbook();
+          const sheet = workbook.addWorksheet('Productos');
+          for (const row of rows) sheet.addRow(row);
+          const data = new FormData();
+          data.append(
+            'file',
+            new Blob([await workbook.xlsx.writeBuffer()]),
+            'productos.xlsx',
+          );
+          if (branchId !== null) data.append('branchId', String(branchId));
+          const response = await fetch(base + '/stock/import-excel', {
+            method: 'POST',
+            headers: {
+              'X-Tenant-Slug': fixture.slug('demo'),
+              Authorization: 'Bearer ' + token,
+            },
+            body: data,
+          });
+          return {
+            status: response.status,
+            data: await response.json(),
+            auditId: response.headers.get('x-audit-id'),
+          };
+        }
+        const find = async (slug) =>
+          (
+            await api(
+              slug,
+              slug === 'demo' ? admin.accessToken : other.accessToken,
+              '/stock?branchId=' +
+                branch +
+                '&search=' +
+                encodeURIComponent(name),
+            )
+          ).data.data;
+        const get = async (id, b) =>
+          (
+            await api(
+              'demo',
+              admin.accessToken,
+              '/stock/' + id + '?branchId=' + b,
+            )
+          ).data;
+        const ids = [];
+        try {
+          const result = await upload([
+            headers,
+            ['General', name, 100, 175, 10, 2],
+          ]);
+          assert.equal(result.status, 201, JSON.stringify(result.data));
+          assert.equal(result.data.created, 1);
+          const item = (await find('demo'))[0];
+          ids.push(item.id);
+          assert.equal(item.costPrice, 100);
+          assert.equal(item.finalPrice, 175);
+          assert.equal(item.units, 10);
+          assert.equal(item.priority, 2);
+          assert.equal((await find('otro')).length, 0);
+          const audit = (
+            await api('demo', admin.accessToken, '/audit/' + result.auditId)
+          ).data;
+          assert.equal(audit.operation.action, 'IMPORT');
+          assert.ok(
+            audit.changes.data.some(
+              (row) => row.resource === 'StockItem' && row.after.units === 10,
+            ),
+          );
+          const update = await upload([
+            headers,
+            ['General', name, 200, null, null, null],
+          ]);
+          assert.equal(update.status, 201, JSON.stringify(update.data));
+          let current = await get(item.id, branch);
+          assert.equal(current.units, 10);
+          assert.equal(current.priority, 2);
+          assert.equal(
+            current.finalPrice,
+            Math.round(200 * initial.pricing.multiplier * 100) / 100,
+          );
+          const invalid = await upload([
+            headers,
+            ['General', name, 999, 999, 20, 3],
+            ['General', 'Fila inválida', 20, null, -1, null],
+          ]);
+          assert.equal(invalid.status, 400);
+          assert.match(JSON.stringify(invalid.data), /fila 3/);
+          assert.equal((await get(item.id, branch)).costPrice, 200);
+          assert.equal(
+            (
+              await upload(
+                [headers, ['General', name, 300, 400, 5, 1]],
+                branch,
+                user.accessToken,
+              )
+            ).status,
+            403,
+          );
+          assert.equal(
+            (
+              await api(
+                'demo',
+                admin.accessToken,
+                '/administration/configuration',
+                'PUT',
+                {
+                  ...initial,
+                  inventory: { mode: 'PER_BRANCH' },
+                  inventoryMigrationBranchId: branch,
+                },
+              )
+            ).status,
+            200,
+          );
+          const perBranch = await upload(
+            [headers, ['General', name, 100, 0, 7, 1]],
+            second,
+          );
+          assert.equal(perBranch.status, 201, JSON.stringify(perBranch.data));
+          assert.equal((await get(item.id, branch)).units, 10);
+          assert.equal((await get(item.id, second)).units, 7);
+          assert.equal((await get(item.id, second)).finalPrice, 0);
+          assert.equal(
+            (await upload([headers, ['General', name, 100, null, 4]], null))
+              .status,
+            400,
+          );
+          assert.equal(
+            (
+              await upload(
+                [headers, ['General', name, 100, null, 4]],
+                2147483647,
+              )
+            ).status,
+            404,
+          );
+          assert.equal((await get(item.id, second)).units, 7);
+          const blank = await upload(
+            [headers, ['General', name, 100, null, null, null]],
+            null,
+          );
+          assert.equal(blank.status, 201, JSON.stringify(blank.data));
+          assert.equal((await get(item.id, second)).units, 7);
+          const zero = await upload(
+            [headers, ['General', name, 100, 0, 0, 1]],
+            second,
+          );
+          assert.equal(zero.status, 201, JSON.stringify(zero.data));
+          assert.equal((await get(item.id, second)).units, 0);
+          const legacy = await upload(
+            [
+              ['NOM_FAM', 'DESCRIP', 'PRECIO'],
+              ['General', name, 50],
+            ],
+            null,
+          );
+          assert.equal(legacy.status, 201, JSON.stringify(legacy.data));
+          assert.equal((await get(item.id, branch)).units, 10);
         } finally {
           await api(
             'demo',

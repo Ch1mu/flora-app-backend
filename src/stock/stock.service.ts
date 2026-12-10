@@ -1,13 +1,14 @@
 import { InventoryService } from './inventory.service';
 import { priceFromCost } from '../platform/pricing';
-import { currentTenant } from '../platform/context';
+import { readStockExcel, StockImportRow } from './stock-excel';
+import { ImportStockExcelDto } from './dto/import-stock-excel.dto';
+import { currentTenant, InventoryMode } from '../platform/context';
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import * as ExcelJS from 'exceljs';
 import {
   buildPaginatedResponse,
   getPagination,
@@ -207,7 +208,10 @@ export class StockService {
     );
   }
 
-  async importExcel(file: Express.Multer.File | undefined) {
+  async importExcel(
+    file: Express.Multer.File | undefined,
+    dto: ImportStockExcelDto = {},
+  ) {
     if (!file)
       throw new BadRequestException(
         'Debe enviar un archivo Excel en el campo file',
@@ -221,26 +225,44 @@ export class StockService {
         'No se encontraron productos para importar',
       );
 
-    return this.importStockRows(
-      rows,
-      (sourcePrice) => priceFromCost(sourcePrice, 'excel'),
-      'sourcePrice * ' + currentTenant().settings!.pricing.multiplier,
-      'excel',
-    );
+    return this.prisma.$transaction(async (tx) => {
+      const hasUnits = rows.some((row) => row.units !== undefined);
+      const mode = hasUnits
+        ? await this.inventory.lock(tx)
+        : this.inventory.mode();
+      const branchId = hasUnits
+        ? await this.inventory.branch(dto.branchId, mode, tx)
+        : undefined;
+      return this.importStockRows(
+        rows,
+        (sourcePrice) => priceFromCost(sourcePrice, 'excel'),
+        'Precio de venta indicado o costo × ' +
+          currentTenant().settings!.pricing.multiplier,
+        'excel',
+        { db: tx, mode, branchId },
+      );
+    });
   }
 
   private async importStockRows(
-    rows: Array<{ category: string; name: string; sourcePrice: number }>,
+    rows: StockImportRow[],
     calculateFinalPrice: (sourcePrice: number) => number,
     priceFormula: string,
     source: 'pdf' | 'excel',
+    options?: {
+      db: Prisma.TransactionClient;
+      mode: InventoryMode;
+      branchId?: number;
+    },
   ) {
+    const db = options?.db ?? this.prisma;
     const dedupedRows = dedupeImportRows(rows);
-    const existingItems = await this.prisma.stockItem.findMany({
+    const existingItems = await db.stockItem.findMany({
       select: { id: true, name: true, category: true },
     });
     const categories = await this.ensureImportCategories(
       dedupedRows.map((row) => row.category),
+      db,
     );
     const existingByKey = new Map<string, (typeof existingItems)[number]>();
     for (const item of existingItems) {
@@ -257,48 +279,63 @@ export class StockService {
     let created = 0;
     let updated = 0;
 
+    const save = (row: StockImportRow) => {
+      const costPrice = roundMoney(row.sourcePrice);
+      const finalPrice = roundMoney(
+        row.finalPrice ?? calculateFinalPrice(row.sourcePrice),
+      );
+      if (!Number.isFinite(costPrice) || !Number.isFinite(finalPrice))
+        throw new BadRequestException('Precio de costo o venta fuera de rango');
+      const existing = existingByKey.get(
+        buildImportKey(row.name, row.category),
+      );
+      const category = categories.get(row.category)!;
+      const data = {
+        name: row.name,
+        category: category.name,
+        categoryId: category.id,
+        costPrice,
+        finalPrice,
+        price: finalPrice,
+        priority: row.priority,
+      };
+      if (existing) {
+        updated++;
+        return db.stockItem.update({
+          where: { id: existing.id },
+          select: { id: true },
+          data: {
+            ...data,
+            units: options?.mode === 'SHARED' ? row.units : undefined,
+          },
+        });
+      }
+      created++;
+      return db.stockItem.create({
+        select: { id: true },
+        data: {
+          ...data,
+          units: options?.mode === 'PER_BRANCH' ? 0 : (row.units ?? 0),
+        },
+      });
+    };
     for (let index = 0; index < dedupedRows.length; index += 100) {
       const batch = dedupedRows.slice(index, index + 100);
-      await this.prisma.$transaction(
-        batch.map((row) => {
-          const costPrice = roundMoney(row.sourcePrice);
-          const finalPrice = roundMoney(calculateFinalPrice(row.sourcePrice));
-          const existing = existingByKey.get(
-            buildImportKey(row.name, row.category),
-          );
-          const category = categories.get(row.category)!;
-
-          if (existing) {
-            updated++;
-            return this.prisma.stockItem.update({
-              where: { id: existing.id },
-              select: { id: true },
-              data: {
-                name: row.name,
-                category: category.name,
-                categoryId: category.id,
-                costPrice,
-                finalPrice,
-                price: finalPrice,
-              },
-            });
-          }
-
-          created++;
-          return this.prisma.stockItem.create({
-            select: { id: true },
-            data: {
-              name: row.name,
-              category: row.category,
-              categoryId: category.id,
-              units: 0,
-              costPrice,
-              finalPrice,
-              price: finalPrice,
-            },
-          });
-        }),
-      );
+      if (options) {
+        for (const row of batch) {
+          const item = await save(row);
+          if (row.units !== undefined && options.mode === 'PER_BRANCH')
+            await this.inventory.set(
+              options.db,
+              item.id,
+              row.units,
+              options.branchId,
+              options.mode,
+            );
+        }
+      } else {
+        await this.prisma.$transaction(batch.map(save));
+      }
     }
 
     return {
@@ -310,53 +347,8 @@ export class StockService {
     };
   }
 
-  private async extractStockRowsFromExcel(buffer: Uint8Array) {
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer as any);
-    const rows: Array<{ category: string; name: string; sourcePrice: number }> =
-      [];
-
-    workbook.eachSheet((worksheet) => {
-      let headerRowNumber: number | undefined;
-      let categoryColumn = 0;
-      let nameColumn = 0;
-      let priceColumn = 0;
-
-      worksheet.eachRow((row, rowNumber) => {
-        if (headerRowNumber !== undefined) return;
-        const columns = new Map<string, number>();
-        row.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-          const header = normalizeHeader(cell.value);
-          if (header) columns.set(header, columnNumber);
-        });
-
-        if (
-          columns.has('NOM_FAM') &&
-          columns.has('DESCRIP') &&
-          columns.has('PRECIO')
-        ) {
-          headerRowNumber = rowNumber;
-          categoryColumn = columns.get('NOM_FAM')!;
-          nameColumn = columns.get('DESCRIP')!;
-          priceColumn = columns.get('PRECIO')!;
-        }
-      });
-
-      if (headerRowNumber === undefined) return;
-
-      worksheet.eachRow((row, rowNumber) => {
-        if (rowNumber <= headerRowNumber!) return;
-        const category = cellText(row.getCell(categoryColumn).value);
-        const name = cellText(row.getCell(nameColumn).value);
-        const sourcePrice = parseSpreadsheetPrice(
-          row.getCell(priceColumn).value,
-        );
-        if (!category || !name || sourcePrice === null) return;
-        rows.push({ category, name, sourcePrice });
-      });
-    });
-
-    return rows;
+  private extractStockRowsFromExcel(buffer: Uint8Array) {
+    return readStockExcel(buffer);
   }
 
   private async resolveCategory(categoryId?: number, categoryName?: string) {
@@ -378,11 +370,14 @@ export class StockService {
     });
   }
 
-  private async ensureImportCategories(categoryNames: string[]) {
+  private async ensureImportCategories(
+    categoryNames: string[],
+    db: Pick<Prisma.TransactionClient, 'productCategory'> = this.prisma,
+  ) {
     const uniqueNames = [
       ...new Set(categoryNames.map((name) => name.trim()).filter(Boolean)),
     ];
-    const existing = await this.prisma.productCategory.findMany({
+    const existing = await db.productCategory.findMany({
       where: { name: { in: uniqueNames } },
     });
     const byName = new Map(
@@ -390,10 +385,7 @@ export class StockService {
     );
     for (const name of uniqueNames) {
       if (!byName.has(name)) {
-        byName.set(
-          name,
-          await this.prisma.productCategory.create({ data: { name } }),
-        );
+        byName.set(name, await db.productCategory.create({ data: { name } }));
       }
     }
     return byName;
@@ -480,57 +472,12 @@ function isExcelFile(file: Express.Multer.File) {
   );
 }
 
-function normalizeHeader(value: unknown) {
-  return cellText(value)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toUpperCase()
-    .replace(/\s+/g, '');
-}
-
-function cellText(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'object') {
-    const cell = value as {
-      text?: unknown;
-      result?: unknown;
-      richText?: Array<{ text?: unknown }>;
-    };
-    if (cell.result !== undefined) return cellText(cell.result);
-    if (cell.text !== undefined) return String(cell.text).trim();
-    if (cell.richText)
-      return cell.richText
-        .map((part) => String(part.text ?? ''))
-        .join('')
-        .trim();
-    return '';
-  }
-  return String(value).trim();
-}
-
-function parseSpreadsheetPrice(value: unknown) {
-  if (typeof value === 'number')
-    return Number.isFinite(value) && value >= 0 ? value : null;
-  const text = cellText(value).replace(/\s/g, '').replace(/\$/g, '');
-  if (!text) return null;
-  const normalized = text.includes(',')
-    ? text.replace(/\./g, '').replace(',', '.')
-    : text;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
-
 function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-function dedupeImportRows(
-  rows: Array<{ category: string; name: string; sourcePrice: number }>,
-) {
-  const deduped = new Map<
-    string,
-    { category: string; name: string; sourcePrice: number }
-  >();
+function dedupeImportRows(rows: StockImportRow[]) {
+  const deduped = new Map<string, StockImportRow>();
   for (const row of rows) {
     deduped.set(buildImportKey(row.name, row.category), row);
   }

@@ -17,6 +17,7 @@ import { ImportStockPdfDto } from './dto/import-stock-pdf.dto';
 import { QueryStockDto } from './dto/query-stock.dto';
 import { UpdateStockItemDto } from './dto/update-stock-item.dto';
 import { UpdateStockUnitsDto } from './dto/update-stock-units.dto';
+import { ImportStockExcelDto } from './dto/import-stock-excel.dto';
 import { StockService } from './stock.service';
 
 @Controller('stock')
@@ -44,8 +45,11 @@ export class StockController {
 
   @Post('import-excel')
   @UseInterceptors(FileInterceptor('file'))
-  importExcel(@UploadedFile() file: Express.Multer.File) {
-    return this.stockService.importExcel(file);
+  importExcel(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: ImportStockExcelDto,
+  ) {
+    return this.stockService.importExcel(file, dto);
   }
 
   @Get(':id')
